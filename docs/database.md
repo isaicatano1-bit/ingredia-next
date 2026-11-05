@@ -34,6 +34,10 @@ Set `DATABASE_URL` and `DIRECT_URL`, generate the client with `npm run db:genera
 
 `0001_global` creates the original shared tables. `0002_global_integrity` adds the membership role enum, `users.updated_at`, the generated schema-name check, tenant foreign keys for idempotency records, and lookup/check constraints. The original migration is preserved. The 0002 migration deliberately fails if a pre-existing role is outside `OWNER`, `ADMIN`, `MEMBER` or a stored schema name is not generated-format; reconcile those rows before deploying it.
 
+`0003_rate_limits` creates the shared PostgreSQL rate limit bucket table (`public.rate_limit_buckets`).
+
+`0004_revoked_sessions` creates the token blacklist table for immediate session revocation (`public.revoked_sessions`).
+
 Deletion policy: deleting a user removes membership rows and their tenant provisioning request records; deleting a tenant removes memberships but is restricted while idempotency or tenant provisioning records refer to it. Business schema deletion is a separate privileged retention operation and is never triggered by deleting a tenant row. Supplier, ingredient, and recipe rows have `archived_at`; menu items can be unpublished or archived. Unit, purchase, and financial history references use `RESTRICT`, preserving historical records. Membership roles are enforced by a PostgreSQL enum.
 
 ## Tenant schema lifecycle
@@ -45,6 +49,15 @@ For an existing tenant, call `migrateTenantSchema(tenantId)`. It validates the i
 Both services use `TENANT_PROVISIONING_DATABASE_URL`, falling back to `DIRECT_URL`. This connection must be allowed to create schemas and tables; the regular runtime pool should use a least-privilege pooled connection. Keep credentials in server-only environment variables, never in `NEXT_PUBLIC_*` or committed `.env` files. `POST /api/v1/tenants` authenticates the caller, uses an owner-scoped idempotency key, mints a stable internal UUID, then invokes provisioning. The runtime tenant data pool receives only a membership-derived context and verifies the schema against that UUID.
 
 The tenant migrations start with `001_ingredients.sql`, extend the domain in `002_restaurant_domain.sql`, and add purchase lifecycle rules in `003_supplier_purchasing_lifecycle.sql`. The second migration promotes legacy ingredient unit strings into tenant-local `units`; recognized names get `MASS`, `VOLUME`, or `COUNT`, and unknown non-empty names are retained as `OTHER`. Do not use `OTHER` for automatic conversion or costing until an explicit compatibility rule exists. Repeated ingredients in one recipe remain allowed because preparation states may differ.
+
+## Multitenant connection pooling and isolation (`withTenantClient`)
+
+The runtime tenant data adapter (`src/server/database/tenant-pool.ts`) provides connection pooling and strict schema isolation:
+
+1. **Identifier validation:** Validates `assertTenantSchema(schemaName)` against `/^tenant_[a-f0-9]{32}$/` and matches it against `schemaForTenantId(tenantId)`.
+2. **Transaction boundaries:** Executes `BEGIN` before applying any schema setting.
+3. **Transaction-local search path:** Executes `SET LOCAL search_path TO "${schema}", public`. Using `SET LOCAL` guarantees that the search path setting is discarded upon transaction termination (`COMMIT` or `ROLLBACK`). When the client is returned to the `pg` connection pool in `finally`, no lingering tenant search path can contaminate subsequent requests on that physical connection.
+4. **Parameterized queries:** All application queries use numbered bind parameters (`$1`, `$2`, ...), eliminating SQL injection vectors.
 
 ## Cost, pricing, and deletion assumptions
 
@@ -62,6 +75,6 @@ The initial menu model requires every menu item to reference a recipe. Independe
 
 See [purchasing API and lifecycle](./purchasing.md) for supplier offers, purchase endpoints, finalization, cost policy, and unit limitations.
 
-Run `npm run db:generate`, `npm run lint`, and `npm test` for local validation. Database integration tests are opt-in and require a disposable local database whose name ends in `_test`, global migrations already applied, and both `INGREDIA_TEST_DATABASE_URL` and `INGREDIA_ALLOW_DB_TESTS=1` (for example, set both variables for the `npm test` command). The suite creates and removes only its generated `tenant_<32 hex>` schemas. It covers provisioning/retry including concurrent retries, schema separation, migration re-application, foreign keys, purchase price history, and idempotency uniqueness. API role and SQL integration coverage still needs a dedicated disposable-database test suite.
+Run `npm run db:generate`, `npm run lint`, and `npm test` for local validation. Database integration tests are opt-in and require a disposable local database whose name ends in `_test`, global migrations already applied, and both `INGREDIA_TEST_DATABASE_URL` and `INGREDIA_ALLOW_DB_TESTS=1`. The suite creates and removes only its generated `tenant_<32 hex>` schemas. It covers provisioning/retry including concurrent retries, schema separation, migration re-application, foreign keys, purchase price history, and idempotency uniqueness.
 
 Pool sizing must account for all application instances and Supabase limits. The runtime adapter uses one process pool and transaction-local search path; tune its connection limit before scaling.

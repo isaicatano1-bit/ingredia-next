@@ -177,11 +177,7 @@ describe.skipIf(!enabled)("tenant database migrations (isolated local *_test dat
       `INSERT INTO ${schema}.suppliers (name) VALUES ('Supplier') RETURNING id`,
     );
     await client.query(
-      `INSERT INTO ${schema}.supplier_ingredients (supplier_id, ingredient_id, last_known_unit_price, currency_code) VALUES ($1, $2, 4.50, 'USD')`,
-      [supplier.rows[0].id, ingredient.rows[0].id],
-    );
-    await client.query(
-      `INSERT INTO ${schema}.supplier_ingredients (supplier_id, ingredient_id, purchase_unit_id) VALUES ($1, $2, $3)`,
+      `INSERT INTO ${schema}.supplier_ingredients (supplier_id, ingredient_id, purchase_unit_id, last_known_unit_price, currency_code) VALUES ($1, $2, $3, 4.50, 'USD')`,
       [supplier.rows[0].id, ingredient.rows[0].id, unit.rows[0].id],
     );
     await expect(client.query(

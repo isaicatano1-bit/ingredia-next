@@ -9,6 +9,14 @@ const envSchema = z.object({
   JWT_SECRET: z.string().min(32).optional(),
   RATE_LIMIT_REDIS_URL: z.string().url().optional(),
   APP_BASE_URL: z.string().url().optional(),
+  EMAIL_FROM: z.string().email().default("noreply@ingredia.com"),
+  EMAIL_PROVIDER: z.enum(["console", "smtp", "resend"]).default("console"),
+  SMTP_HOST: z.string().optional(),
+  SMTP_PORT: z.coerce.number().optional(),
+  SMTP_USER: z.string().optional(),
+  SMTP_PASSWORD: z.string().optional(),
+  RESEND_API_KEY: z.string().optional(),
+  TRUSTED_PROXIES: z.string().optional(),
 });
 
 export const env = envSchema.parse(process.env);

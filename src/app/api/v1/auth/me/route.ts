@@ -1,6 +1,7 @@
 import { failure, success } from "@/server/api/responses/json";
 import { authenticate } from "@/server/auth/authorization";
 import { prisma } from "@/server/database/prisma";
+import { getCookie, issueSession, readSessionDetails, sessionCookie, shouldRefreshSession, SESSION_COOKIE } from "@/server/auth/session";
 
 export async function GET(request: Request): Promise<Response> {
   try {
@@ -10,6 +11,32 @@ export async function GET(request: Request): Promise<Response> {
       select: { role: true, tenant: { select: { id: true, name: true } } },
       orderBy: { createdAt: "asc" },
     });
-    return success({ user, tenants: memberships.map(({ role, tenant }) => ({ ...tenant, role })) });
-  } catch (error) { return failure(error); }
+
+    const response = success({
+      user: {
+        id: user.id,
+        email: user.email,
+        emailVerifiedAt: user.emailVerifiedAt,
+      },
+      tenants: memberships.map(({ role, tenant }) => ({ ...tenant, role })),
+    });
+
+    // Sliding session: refresh session token if approaching expiration
+    const token = getCookie(request, SESSION_COOKIE);
+    if (token) {
+      try {
+        const details = await readSessionDetails(token);
+        if (shouldRefreshSession(details.exp)) {
+          const freshToken = await issueSession(user.id, user.sessionVersion);
+          response.headers.append("Set-Cookie", sessionCookie(freshToken));
+        }
+      } catch {
+        // Ignored; current valid session continues
+      }
+    }
+
+    return response;
+  } catch (error) {
+    return failure(error);
+  }
 }

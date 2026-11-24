@@ -1,11 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   createTenant,
+  forgotPassword,
   getCurrentUser,
   login,
   logout,
   register,
+  resendVerification,
+  resetPassword,
+  revokeAllSessions,
   selectTenant,
+  verifyEmail,
 } from "../../src/features/auth/services/auth-api";
 import { ApiError, apiRequest } from "../../src/lib/api-client";
 
@@ -175,5 +180,97 @@ describe("api-client and auth-api services", () => {
     );
     const [, options] = fetchMock.mock.calls[0];
     expect(options.headers.get("Idempotency-Key")).toBe("idem-key-12345");
+  });
+
+  it("forgotPassword calls /api/v1/auth/forgot-password with email", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ data: { message: "Instructions sent." } }),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await forgotPassword("chef@example.com");
+    expect(result).toEqual({ message: "Instructions sent." });
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/v1/auth/forgot-password",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({ email: "chef@example.com" }),
+      }),
+    );
+  });
+
+  it("resetPassword calls /api/v1/auth/reset-password with token and new password", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ data: { success: true, message: "Reset ok." } }),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await resetPassword("test-token-123", "new-password-123");
+    expect(result.success).toBe(true);
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/v1/auth/reset-password",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({ token: "test-token-123", password: "new-password-123" }),
+      }),
+    );
+  });
+
+  it("verifyEmail calls /api/v1/auth/verify-email with token", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ data: { success: true, message: "Verified." } }),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await verifyEmail("token-xyz");
+    expect(result.success).toBe(true);
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/v1/auth/verify-email",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({ token: "token-xyz" }),
+      }),
+    );
+  });
+
+  it("resendVerification calls /api/v1/auth/resend-verification", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ data: { message: "Sent." } }),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await resendVerification("chef@example.com");
+    expect(result.message).toBe("Sent.");
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/v1/auth/resend-verification",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({ email: "chef@example.com" }),
+      }),
+    );
+  });
+
+  it("revokeAllSessions calls /api/v1/auth/revoke-all-sessions", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ data: { success: true, message: "All sessions revoked." } }),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await revokeAllSessions();
+    expect(result.success).toBe(true);
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/v1/auth/revoke-all-sessions",
+      expect.objectContaining({ method: "POST" }),
+    );
   });
 });

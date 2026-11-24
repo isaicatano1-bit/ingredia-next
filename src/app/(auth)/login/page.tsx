@@ -26,8 +26,12 @@ export default function LoginPage() {
     setErrorMessage(null);
 
     const trimmedEmail = email.trim();
-    if (!trimmedEmail || !password) {
-      setErrorMessage("Por favor, ingresa tu correo y contraseña.");
+    if (!trimmedEmail) {
+      setErrorMessage("Por favor, ingresa tu correo electrónico.");
+      return;
+    }
+    if (!password) {
+      setErrorMessage("Por favor, ingresa tu contraseña.");
       return;
     }
 
@@ -40,9 +44,9 @@ export default function LoginPage() {
         if (err.code === "INVALID_CREDENTIALS" || err.status === 401) {
           setErrorMessage("Correo electrónico o contraseña incorrectos.");
         } else if (err.code === "RATE_LIMITED" || err.status === 429) {
-          setErrorMessage("Demasiados intentos de inicio de sesión. Por favor, espera 15 minutos antes de volver a intentarlo.");
+          setErrorMessage("Demasiados intentos de inicio de sesión. Por favor, espera unos minutos antes de reintentar.");
         } else if (err.code === "VALIDATION_ERROR") {
-          setErrorMessage("Formato de correo o credenciales inválido.");
+          setErrorMessage("Formato de correo electrónico no válido.");
         } else {
           setErrorMessage(err.message || "Error al iniciar sesión.");
         }
@@ -105,6 +109,12 @@ export default function LoginPage() {
             >
               Contraseña
             </label>
+            <Link
+              href="/forgot-password"
+              className="text-xs text-emerald-600 dark:text-emerald-400 hover:text-emerald-700 dark:hover:text-emerald-300 transition-colors"
+            >
+              ¿Olvidaste tu contraseña?
+            </Link>
           </div>
           <input
             id="login-password"

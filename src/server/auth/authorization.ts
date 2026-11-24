@@ -1,20 +1,36 @@
 import "server-only";
 import { prisma } from "@/server/database/prisma";
 import { AppError } from "@/server/api/errors/app-error";
-import { getCookie, readSession, SESSION_COOKIE } from "@/server/auth/session";
+import { getCookie, readSessionDetails, SESSION_COOKIE } from "@/server/auth/session";
 import { assertTenantId, schemaForTenantId, type TenantContext } from "@/server/tenancy/tenant-context";
 
 export type Role = "OWNER" | "ADMIN" | "MEMBER";
-export type AuthenticatedUser = { id: string; email: string };
+export type AuthenticatedUser = {
+  id: string;
+  email: string;
+  emailVerifiedAt?: Date | null;
+  sessionVersion?: number;
+};
 export type AuthorizedTenant = TenantContext & { role: Role; name: string };
 
 export async function authenticate(request: Request): Promise<AuthenticatedUser> {
   const token = getCookie(request, SESSION_COOKIE);
   if (!token) throw new AppError("Authentication is required.", 401, "AUTH_REQUIRED");
-  const id = await readSession(token);
-  const user = await prisma.user.findUnique({ where: { id }, select: { id: true, email: true } });
+  const session = await readSessionDetails(token);
+  const user = await prisma.user.findUnique({
+    where: { id: session.userId },
+    select: { id: true, email: true, sessionVersion: true, emailVerifiedAt: true },
+  });
   if (!user) throw new AppError("Authentication is required.", 401, "AUTH_REQUIRED");
-  return user;
+  if (user.sessionVersion > session.sessionVersion) {
+    throw new AppError("Session has been invalidated. Please log in again.", 401, "AUTH_REQUIRED");
+  }
+  return {
+    id: user.id,
+    email: user.email,
+    emailVerifiedAt: user.emailVerifiedAt,
+    sessionVersion: user.sessionVersion,
+  };
 }
 
 export async function resolveTenant(request: Request, requiredRoles?: Role[]): Promise<{ user: AuthenticatedUser; tenant: AuthorizedTenant }> {

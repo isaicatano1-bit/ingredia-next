@@ -1,19 +1,36 @@
-import { credentialsSchema } from "@/server/auth/schemas/auth";
+import { loginSchema } from "@/server/auth/schemas/auth";
 import { failure } from "@/server/api/responses/json";
 import { authenticateCredentials } from "@/server/auth/auth-service";
-import { issueSession, sessionCookie } from "@/server/auth/session";
+import { issueSession, sessionCookie, assertSameOrigin } from "@/server/auth/session";
 import { enforceRateLimit } from "@/server/security/rate-limit";
-import { assertSameOrigin } from "@/server/auth/session";
+import { getClientIp } from "@/server/security/client-ip";
 
 export async function POST(request: Request): Promise<Response> {
   try {
     assertSameOrigin(request);
     const body: unknown = await request.json();
-    const parsed = credentialsSchema.safeParse(body);
-    if (!parsed.success) return Response.json({ error: { code: "VALIDATION_ERROR", message: "Invalid credentials." } }, { status: 400 });
-    await enforceRateLimit("login", parsed.data.email, 8, 900);
+    const parsed = loginSchema.safeParse(body);
+    if (!parsed.success) {
+      return Response.json(
+        { error: { code: "VALIDATION_ERROR", message: "Invalid credentials.", details: parsed.error.issues } },
+        { status: 400 },
+      );
+    }
+
+    const clientIp = getClientIp(request);
+    // Rate limit the IP to prevent brute-force spraying
+    await enforceRateLimit("login.ip", clientIp, 25, 900);
+    // Rate limit the specific IP + Email combination so an attacker cannot lock out an innocent user
+    await enforceRateLimit("login.ip_account", `${clientIp}:${parsed.data.email}`, 6, 900);
+
     const user = await authenticateCredentials(parsed.data);
-    const token = await issueSession(user.id);
-    return Response.json({ data: { user } }, { headers: { "Set-Cookie": sessionCookie(token) } });
-  } catch (error) { return failure(error); }
+    const token = await issueSession(user.id, user.sessionVersion);
+
+    return Response.json(
+      { data: { user: { id: user.id, email: user.email, emailVerifiedAt: user.emailVerifiedAt, createdAt: user.createdAt } } },
+      { headers: { "Set-Cookie": sessionCookie(token) } },
+    );
+  } catch (error) {
+    return failure(error);
+  }
 }

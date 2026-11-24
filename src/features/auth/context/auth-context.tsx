@@ -14,6 +14,8 @@ import {
   login as apiLogin,
   logout as apiLogout,
   register as apiRegister,
+  resendVerification as apiResendVerification,
+  revokeAllSessions as apiRevokeAllSessions,
   selectTenant as apiSelectTenant,
   type Credentials,
   type SessionUser,
@@ -26,12 +28,15 @@ export type AuthContextValue = {
   activeTenant: TenantMembership | null;
   isLoading: boolean;
   isAuthenticated: boolean;
+  isEmailVerified: boolean;
   login: (credentials: Credentials) => Promise<void>;
   register: (credentials: Credentials) => Promise<void>;
   logout: () => Promise<void>;
   selectTenant: (tenantId: string) => Promise<void>;
   createTenant: (name: string) => Promise<{ tenantId: string; schemaName: string }>;
   refreshUser: () => Promise<void>;
+  resendVerification: (email?: string) => Promise<{ message: string; alreadyVerified?: boolean }>;
+  revokeAllSessions: () => Promise<void>;
 };
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -107,6 +112,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const login = useCallback(
     async (credentials: Credentials) => {
       setIsLoading(true);
+      // Immediately clear prior tenant from local storage and memory
+      if (typeof window !== "undefined") {
+        localStorage.removeItem(TENANT_STORAGE_KEY);
+      }
+      setActiveTenant(null);
       try {
         await apiLogin(credentials);
         await refreshUser();
@@ -120,6 +130,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const register = useCallback(
     async (credentials: Credentials) => {
       setIsLoading(true);
+      if (typeof window !== "undefined") {
+        localStorage.removeItem(TENANT_STORAGE_KEY);
+      }
+      setActiveTenant(null);
       try {
         await apiRegister(credentials);
         await refreshUser();
@@ -169,6 +183,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [refreshUser],
   );
 
+  const resendVerification = useCallback(async (email?: string) => {
+    return await apiResendVerification(email);
+  }, []);
+
+  const revokeAllSessions = useCallback(async () => {
+    setIsLoading(true);
+    try {
+      await apiRevokeAllSessions();
+    } finally {
+      setUser(null);
+      setTenants([]);
+      setActiveTenant(null);
+      if (typeof window !== "undefined") {
+        localStorage.removeItem(TENANT_STORAGE_KEY);
+      }
+      setIsLoading(false);
+    }
+  }, []);
+
   return (
     <AuthContext.Provider
       value={{
@@ -177,12 +210,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         activeTenant,
         isLoading,
         isAuthenticated: Boolean(user),
+        isEmailVerified: Boolean(user?.emailVerifiedAt),
         login,
         register,
         logout,
         selectTenant,
         createTenant,
         refreshUser,
+        resendVerification,
+        revokeAllSessions,
       }}
     >
       {children}

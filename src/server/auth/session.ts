@@ -19,8 +19,8 @@ function key(): Uint8Array {
   return new TextEncoder().encode(env.JWT_SECRET);
 }
 
-export async function issueSession(userId: string): Promise<string> {
-  return new SignJWT({})
+export async function issueSession(userId: string, sessionVersion = 1): Promise<string> {
+  return new SignJWT({ sv: sessionVersion })
     .setProtectedHeader({ alg: "HS256" })
     .setSubject(userId)
     .setIssuer(issuer)
@@ -31,7 +31,7 @@ export async function issueSession(userId: string): Promise<string> {
     .sign(key());
 }
 
-export async function readSession(token: string): Promise<string> {
+export async function readSessionDetails(token: string): Promise<{ userId: string; exp: number; jti: string; sessionVersion: number }> {
   let payload: Awaited<ReturnType<typeof jwtVerify>>["payload"];
   const verificationKey = key();
   try {
@@ -42,7 +42,25 @@ export async function readSession(token: string): Promise<string> {
   if (!payload.sub || !payload.jti || !payload.exp) throw new AppError("Authentication is required.", 401, "AUTH_REQUIRED");
   const revoked = await prisma.revokedSession.findUnique({ where: { tokenId: payload.jti }, select: { tokenId: true } });
   if (revoked) throw new AppError("Authentication is required.", 401, "AUTH_REQUIRED");
-  return payload.sub;
+  const tokenSv = typeof payload.sv === "number" ? payload.sv : 1;
+  return {
+    userId: payload.sub,
+    exp: payload.exp,
+    jti: payload.jti,
+    sessionVersion: tokenSv,
+  };
+}
+
+export async function readSession(token: string): Promise<string> {
+  const details = await readSessionDetails(token);
+  return details.userId;
+}
+
+export function shouldRefreshSession(exp: number): boolean {
+  const nowSeconds = Math.floor(Date.now() / 1000);
+  const remaining = exp - nowSeconds;
+  // If less than 45 minutes remaining of the 60-minute window, refresh it
+  return remaining < 2700 && remaining > 0;
 }
 
 export function sessionCookie(token: string, production = env.NODE_ENV === "production"): string {

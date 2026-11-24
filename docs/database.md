@@ -11,6 +11,14 @@ erDiagram
   Tenant ||--o{ Membership : contains
   Tenant ||--o{ IdempotencyRecord : scopes
   Tenant ||--o| TenantProvisioningRequest : created_by
+  User ||--o{ SupplierMembership : "belongs to (supplier)"
+  SupplierProfile ||--o{ SupplierMembership : "staffed by"
+  SupplierProfile ||--o{ SupplierCatalogItem : "publishes"
+  SupplierProfile ||--o{ SupplierRestaurantRelationship : "contracts"
+  Tenant ||--o{ SupplierRestaurantRelationship : "partners with"
+  SupplierCatalogItem ||--|| SupplierPrice : "has price"
+  SupplierCatalogItem ||--o{ SupplierPriceHistory : "price log"
+  SupplierCatalogItem ||--o| SupplierAvailability : "stock status"
   Unit ||--o{ Ingredient : purchase_unit
   Unit ||--o{ Recipe : yield_unit
   Unit ||--o{ RecipeIngredient : quantity_unit
@@ -49,6 +57,46 @@ For an existing tenant, call `migrateTenantSchema(tenantId)`. It validates the i
 Both services use `TENANT_PROVISIONING_DATABASE_URL`, falling back to `DIRECT_URL`. This connection must be allowed to create schemas and tables; the regular runtime pool should use a least-privilege pooled connection. Keep credentials in server-only environment variables, never in `NEXT_PUBLIC_*` or committed `.env` files. `POST /api/v1/tenants` authenticates the caller, uses an owner-scoped idempotency key, mints a stable internal UUID, then invokes provisioning. The runtime tenant data pool receives only a membership-derived context and verifies the schema against that UUID.
 
 The tenant migrations start with `001_ingredients.sql`, extend the domain in `002_restaurant_domain.sql`, and add purchase lifecycle rules in `003_supplier_purchasing_lifecycle.sql`. The second migration promotes legacy ingredient unit strings into tenant-local `units`; recognized names get `MASS`, `VOLUME`, or `COUNT`, and unknown non-empty names are retained as `OTHER`. Do not use `OTHER` for automatic conversion or costing until an explicit compatibility rule exists. Repeated ingredients in one recipe remain allowed because preparation states may differ.
+
+`004_supplier_integration.sql` adds two optional UUID columns to the tenant schema:
+
+- `suppliers.global_supplier_id` — loose reference to `public.supplier_profiles.id`. NULL = manually-entered local vendor (fully valid). Non-null = this local supplier record is linked to a platform SupplierProfile, enabling live catalog data retrieval for procurement workflows.
+- `supplier_ingredients.catalog_item_id` — loose reference to `public.supplier_catalog_items.id`. NULL = quote was entered manually by the restaurant owner. Non-null = this offer row is linked to a platform catalog item, allowing the system to surface real-time pricing and availability.
+
+Both columns are nullable and use partial indexes (`WHERE col IS NOT NULL`), preserving full backwards compatibility with existing tenants that contain no platform-linked data. The migration uses `ADD COLUMN IF NOT EXISTS` and `CREATE INDEX IF NOT EXISTS`, making it safe to replay through `migrateTenantSchema()`. Cross-schema physical foreign keys are intentionally omitted; application-layer validation is performed before writing non-null values.
+
+## Global Supplier Module Migration (`0006_supplier_module.sql`)
+
+Migration `0006_supplier_module` adds the full supplier platform structure to `public`:
+
+- **Four new PostgreSQL enums:** `supplier_role` (`OWNER`, `ADMIN`, `STAFF`), `supplier_availability_status`, `supplier_relationship_status`, `measurement_type` (mirrors the tenant-side TEXT constraint).
+- **`supplier_profiles`** — Business entity for a supplier company. Fields: `id`, `name`, `legal_name`, `tax_id`, `contact_email`, `contact_phone`, `address`, `city`, `country_code`, `default_currency_code`, `is_verified`, `archived_at`, timestamps. Indexed on `name` and `is_verified`.
+- **`supplier_memberships`** — Role-based access linking `users` to `supplier_profiles`. Fields: `id`, `user_id`, `supplier_profile_id`, `role`, `created_at`. Unique on `(user_id, supplier_profile_id)`. `ON DELETE CASCADE` on both FK sides preserves symmetry with `public.memberships`.
+- **`supplier_catalog_items`** — Products published in a supplier's catalog. Unique SKU per supplier. `measurement_type` + `base_unit` define the physical dimension for restaurant unit-compatibility checks.
+- **`supplier_prices`** — Current active price per catalog item (1-to-1). Fields: `unit_price NUMERIC(14,4)`, `currency_code`, `package_unit`, `package_quantity`, `minimum_order_quantity`, `lead_time_days`, `effective_from`. Strictly positive unit price enforced by CHECK.
+- **`supplier_price_history`** — Immutable audit log of past prices (`valid_from`/`valid_to` interval). `changed_by_user_id` is `SET NULL` on user deletion to preserve the audit trail without breaking referential integrity.
+- **`supplier_availabilities`** — Real-time stock status per catalog item (1-to-1). Enum status: `IN_STOCK`, `LOW_STOCK`, `OUT_OF_STOCK`, `DISCONTINUED`.
+- **`supplier_restaurant_relationships`** — B2B authorization between a supplier and a restaurant tenant. Status flow: `PENDING → ACTIVE / REJECTED / BLOCKED`. Unique on `(supplier_profile_id, tenant_id)`. Indexed on `tenant_id`, `supplier_profile_id`, `status`. Suppliers can only surface a restaurant as a client when `status = 'ACTIVE'`; restaurant-private data (recipes, costs, margins, purchases) is never exposed through this link.
+
+## Global Auth & Security Migrations (`0005_auth_security.sql`)
+
+Migration `0005_auth_security` extends the global `public` schema with security primitives:
+- **`users` table extensions:**
+  - `email_verified_at TIMESTAMPTZ NULL`: Marks email confirmation timestamp. Backfilled automatically to `NOW()` for all existing accounts during migration to avoid blocking pre-existing users.
+  - `password_changed_at TIMESTAMPTZ NULL`: Records last password modification.
+  - `session_version INTEGER NOT NULL DEFAULT 1`: Monotonically incremented to invalidate all active JWTs for a user immediately ($O(1)$ global revocation) without waiting for natural token expiration.
+- **`password_reset_tokens` table:**
+  - `token_hash VARCHAR(64) PRIMARY KEY`: SHA-256 hash of the cryptographically random token (raw tokens are never persisted).
+  - `user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE`.
+  - `expires_at TIMESTAMPTZ NOT NULL`: Enforces 1-hour validity window.
+  - `used_at TIMESTAMPTZ NULL`: Enforces single-use semantics.
+  - Index `idx_password_reset_tokens_user` on `user_id`.
+- **`email_verification_tokens` table:**
+  - `token_hash VARCHAR(64) PRIMARY KEY`: SHA-256 hash of the token.
+  - `user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE`.
+  - `expires_at TIMESTAMPTZ NOT NULL`: Enforces 24-hour validity window.
+  - `used_at TIMESTAMPTZ NULL`: Enforces single-use semantics.
+  - Index `idx_email_verification_tokens_user` on `user_id`.
 
 ## Multitenant connection pooling and isolation (`withTenantClient`)
 

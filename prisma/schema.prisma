@@ -18,27 +18,35 @@ enum MembershipRole {
 }
 
 model User {
-  id                   String                      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  email                String                      @unique
-  passwordHash         String                      @map("password_hash")
-  memberships          Membership[]
-  provisioningRequests TenantProvisioningRequest[]
-  revokedSessions      RevokedSession[]
-  createdAt            DateTime                    @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt            DateTime                    @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  id                      String                     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  email                   String                     @unique
+  passwordHash            String                     @map("password_hash")
+  emailVerifiedAt         DateTime?                  @map("email_verified_at") @db.Timestamptz(6)
+  passwordChangedAt       DateTime?                  @map("password_changed_at") @db.Timestamptz(6)
+  sessionVersion          Int                        @default(1) @map("session_version")
+  memberships             Membership[]
+  provisioningRequests    TenantProvisioningRequest[]
+  revokedSessions         RevokedSession[]
+  passwordResetTokens     PasswordResetToken[]
+  emailVerificationTokens EmailVerificationToken[]
+  supplierMemberships     SupplierMembership[]
+  supplierPriceChanges    SupplierPriceHistory[]
+  createdAt               DateTime                   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt               DateTime                   @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   @@map("users")
   @@schema("public")
 }
 
 model Tenant {
-  id                  String                     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  name                String
-  schemaName          String                     @unique @map("schema_name")
-  memberships         Membership[]
-  idempotencyRecords  IdempotencyRecord[]
-  provisioningRequest TenantProvisioningRequest?
-  createdAt           DateTime                   @default(now()) @map("created_at") @db.Timestamptz(6)
+  id                       String                           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name                     String
+  schemaName               String                           @unique @map("schema_name")
+  memberships              Membership[]
+  idempotencyRecords       IdempotencyRecord[]
+  provisioningRequest      TenantProvisioningRequest?
+  supplierRelationships    SupplierRestaurantRelationship[]
+  createdAt                DateTime                         @default(now()) @map("created_at") @db.Timestamptz(6)
 
   @@map("tenants")
   @@schema("public")
@@ -113,5 +121,238 @@ model RevokedSession {
   @@index([expiresAt])
   @@index([userId])
   @@map("revoked_sessions")
+  @@schema("public")
+}
+
+model PasswordResetToken {
+  id        String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  tokenHash String    @unique @map("token_hash")
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(6)
+  usedAt    DateTime? @map("used_at") @db.Timestamptz(6)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([tokenHash])
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("password_reset_tokens")
+  @@schema("public")
+}
+
+model EmailVerificationToken {
+  id        String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  tokenHash String    @unique @map("token_hash")
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(6)
+  usedAt    DateTime? @map("used_at") @db.Timestamptz(6)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([tokenHash])
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("email_verification_tokens")
+  @@schema("public")
+}
+
+// ---------------------------------------------------------------------------
+// Supplier Module — Global Public Schema
+// ---------------------------------------------------------------------------
+
+enum SupplierRole {
+  OWNER
+  ADMIN
+  STAFF
+
+  @@schema("public")
+}
+
+enum SupplierAvailabilityStatus {
+  IN_STOCK
+  LOW_STOCK
+  OUT_OF_STOCK
+  DISCONTINUED
+
+  @@schema("public")
+}
+
+enum SupplierRelationshipStatus {
+  PENDING
+  ACTIVE
+  REJECTED
+  BLOCKED
+
+  @@schema("public")
+}
+
+enum MeasurementType {
+  MASS
+  VOLUME
+  COUNT
+  OTHER
+
+  @@schema("public")
+}
+
+/// A verified supplier business entity on the Ingredia platform.
+/// One user may hold memberships in multiple SupplierProfiles (e.g., owner of two separate companies).
+model SupplierProfile {
+  id                    String                           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name                  String
+  legalName             String?                          @map("legal_name")
+  taxId                 String?                          @map("tax_id")
+  contactEmail          String?                          @map("contact_email")
+  contactPhone          String?                          @map("contact_phone")
+  address               String?
+  city                  String?
+  countryCode           String                           @default("ES") @map("country_code") @db.Char(2)
+  defaultCurrencyCode   String                           @default("EUR") @map("default_currency_code") @db.VarChar(3)
+  isVerified            Boolean                          @default(false) @map("is_verified")
+  archivedAt            DateTime?                        @map("archived_at") @db.Timestamptz(6)
+  createdAt             DateTime                         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime                         @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  memberships           SupplierMembership[]
+  catalogItems          SupplierCatalogItem[]
+  restaurantRelations   SupplierRestaurantRelationship[]
+
+  @@index([name])
+  @@index([isVerified])
+  @@map("supplier_profiles")
+  @@schema("public")
+}
+
+/// Role-based membership linking a User to a SupplierProfile.
+/// Mirrors the pattern of public.memberships (User ↔ Tenant) for the supplier side.
+/// Roles: OWNER — full control; ADMIN — catalog & pricing; STAFF — read-only.
+model SupplierMembership {
+  id                String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId            String          @map("user_id") @db.Uuid
+  supplierProfileId String          @map("supplier_profile_id") @db.Uuid
+  role              SupplierRole    @default(OWNER)
+  createdAt         DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  user              User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  supplierProfile   SupplierProfile @relation(fields: [supplierProfileId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, supplierProfileId])
+  @@index([supplierProfileId])
+  @@map("supplier_memberships")
+  @@schema("public")
+}
+
+/// A product or ingredient listed in a supplier's public catalog.
+/// Identified by a SKU unique within that supplier.
+/// measurementType + baseUnit define what physical dimension the product occupies
+/// so restaurant tenants can verify unit compatibility with their local ingredient reference units.
+model SupplierCatalogItem {
+  id                String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  supplierProfileId String                 @map("supplier_profile_id") @db.Uuid
+  sku               String
+  name              String
+  description       String?
+  category          String?
+  brand             String?
+  measurementType   MeasurementType        @map("measurement_type")
+  baseUnit          String                 @map("base_unit")
+  archivedAt        DateTime?              @map("archived_at") @db.Timestamptz(6)
+  createdAt         DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime               @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  supplierProfile   SupplierProfile        @relation(fields: [supplierProfileId], references: [id], onDelete: Cascade)
+  currentPrice      SupplierPrice?
+  priceHistory      SupplierPriceHistory[]
+  availability      SupplierAvailability?
+
+  @@unique([supplierProfileId, sku])
+  @@index([supplierProfileId])
+  @@index([name])
+  @@index([measurementType])
+  @@map("supplier_catalog_items")
+  @@schema("public")
+}
+
+/// Current active price for a catalog item. 1-to-1 with SupplierCatalogItem.
+/// When a price change occurs, the old row is archived to SupplierPriceHistory
+/// and this record is updated, keeping O(1) current-price lookups.
+model SupplierPrice {
+  id                   String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  catalogItemId        String              @unique @map("catalog_item_id") @db.Uuid
+  unitPrice            Decimal             @map("unit_price") @db.Decimal(14, 4)
+  currencyCode         String              @map("currency_code") @db.VarChar(3)
+  packageUnit          String              @map("package_unit")
+  packageQuantity      Decimal             @default(1) @map("package_quantity") @db.Decimal(14, 4)
+  minimumOrderQuantity Decimal?            @map("minimum_order_quantity") @db.Decimal(14, 4)
+  leadTimeDays         Int?                @map("lead_time_days")
+  effectiveFrom        DateTime            @default(now()) @map("effective_from") @db.Timestamptz(6)
+  createdAt            DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime            @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  catalogItem          SupplierCatalogItem @relation(fields: [catalogItemId], references: [id], onDelete: Cascade)
+
+  @@index([catalogItemId])
+  @@map("supplier_prices")
+  @@schema("public")
+}
+
+/// Immutable price audit log. Each row represents a price that was once current.
+/// validFrom / validTo together document the full price timeline.
+/// changedByUserId is SET NULL on user deletion to preserve the audit log.
+model SupplierPriceHistory {
+  id              String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  catalogItemId   String              @map("catalog_item_id") @db.Uuid
+  unitPrice       Decimal             @map("unit_price") @db.Decimal(14, 4)
+  currencyCode    String              @map("currency_code") @db.VarChar(3)
+  packageUnit     String              @map("package_unit")
+  packageQuantity Decimal             @map("package_quantity") @db.Decimal(14, 4)
+  changedByUserId String?             @map("changed_by_user_id") @db.Uuid
+  validFrom       DateTime            @map("valid_from") @db.Timestamptz(6)
+  validTo         DateTime            @default(now()) @map("valid_to") @db.Timestamptz(6)
+  createdAt       DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  catalogItem     SupplierCatalogItem @relation(fields: [catalogItemId], references: [id], onDelete: Cascade)
+  changedByUser   User?               @relation(fields: [changedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([catalogItemId, validFrom])
+  @@map("supplier_price_history")
+  @@schema("public")
+}
+
+/// Real-time availability / stock status per catalog item.
+/// 1-to-1 with SupplierCatalogItem; created lazily when the supplier first sets availability.
+model SupplierAvailability {
+  id                String                     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  catalogItemId     String                     @unique @map("catalog_item_id") @db.Uuid
+  status            SupplierAvailabilityStatus @default(IN_STOCK)
+  availableQuantity Decimal?                   @map("available_quantity") @db.Decimal(14, 4)
+  restockDate       DateTime?                  @map("restock_date") @db.Timestamptz(6)
+  updatedAt         DateTime                   @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  catalogItem       SupplierCatalogItem        @relation(fields: [catalogItemId], references: [id], onDelete: Cascade)
+
+  @@index([catalogItemId])
+  @@index([status])
+  @@map("supplier_availabilities")
+  @@schema("public")
+}
+
+/// B2B authorization link between a supplier business and a restaurant tenant.
+/// Controls which restaurants the supplier can see in their portal (subject to status=ACTIVE).
+/// Restaurants and suppliers each request or accept the relationship; it must be ACTIVE
+/// for the supplier portal to surface that restaurant as a client.
+/// Cardinality: SupplierProfile (N) ↔ (M) Tenant via this join table.
+model SupplierRestaurantRelationship {
+  id                String                     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  supplierProfileId String                     @map("supplier_profile_id") @db.Uuid
+  tenantId          String                     @map("tenant_id") @db.Uuid
+  status            SupplierRelationshipStatus @default(PENDING)
+  paymentTerms      String?                    @map("payment_terms")
+  discountPct       Decimal?                   @map("discount_pct") @db.Decimal(5, 2)
+  notes             String?
+  createdAt         DateTime                   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime                   @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  supplierProfile   SupplierProfile            @relation(fields: [supplierProfileId], references: [id], onDelete: Cascade)
+  tenant            Tenant                     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([supplierProfileId, tenantId])
+  @@index([tenantId])
+  @@index([supplierProfileId])
+  @@index([status])
+  @@map("supplier_restaurant_relationships")
   @@schema("public")
 }

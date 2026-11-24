@@ -43,9 +43,28 @@ const MODULES = [
 export default function DashboardPage() {
   const { user, activeTenant, tenants } = useAuth();
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const isEmailVerified = Boolean(user?.emailVerifiedAt);
 
   return (
     <div className="space-y-8 animate-in fade-in duration-200">
+      {/* Email Verification Notice */}
+      {!isEmailVerified && (
+        <div className="p-4 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 rounded-2xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs text-amber-900 dark:text-amber-200">
+          <div className="flex items-center gap-2.5">
+            <span className="text-base">✉️</span>
+            <span>
+              Tu dirección de correo electrónico aún no ha sido verificada. Confírmala para asegurar tu cuenta.
+            </span>
+          </div>
+          <Link
+            href="/verify-email"
+            className="px-3 py-1.5 font-semibold bg-amber-600 hover:bg-amber-700 text-white rounded-xl transition-colors shrink-0"
+          >
+            Verificar cuenta
+          </Link>
+        </div>
+      )}
+
       {/* Welcome Banner */}
       <div className="relative overflow-hidden rounded-3xl bg-linear-to-r from-emerald-900 via-teal-900 to-zinc-900 p-8 text-white shadow-xl">
         <div className="relative z-10 max-w-2xl">

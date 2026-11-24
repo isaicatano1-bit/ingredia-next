@@ -87,11 +87,16 @@ $$\text{Route Handler} \longrightarrow \text{Zod Schema / Auth} \longrightarrow 
 
 Todos los endpoints bajo `/api/v1` retornan respuestas estándar estructuradas con `{ data, meta }` o `{ error: { code, message, details } }`.
 
-### 5.1 Autenticación (`/api/v1/auth`)
-- `POST /register`: Crea usuario (`User`) con contraseña hasheada (bcrypt 12).
-- `POST /login`: Valida credenciales, emite JWT en cookie HttpOnly.
-- `POST /logout`: Revoca `jti` en `public.revoked_sessions` y limpia cookie.
-- `GET /me`: Retorna usuario actual y sus membresías activas.
+### 5.1 Autenticación y Cuentas (`/api/v1/auth`)
+- `POST /register`: Crea usuario (`User`) con contraseña hasheada (bcrypt 12, max 72 bytes). Aplica rate limiting por IP y correo. Emite cookie HTTP-only con JWT inicial y envía token de verificación de email.
+- `POST /login`: Valida credenciales contra `loginSchema` (cualquier contraseña no vacía). Rate limit dual (por IP y por combinación IP+email para mitigar DoS por bloqueo). Emite JWT en cookie HttpOnly y limpia tenant activo previo en el cliente.
+- `POST /logout`: Revoca el `jti` de la sesión en `public.revoked_sessions` y limpia la cookie de sesión.
+- `GET /me`: Retorna usuario actual, estado de verificación (`emailVerifiedAt`) y membresías activas. Aplica rotación deslizante (sliding session) renovando la cookie si restan menos de 30 minutos de vigencia.
+- `POST /forgot-password`: Inicia recuperación de contraseña. Genera token criptográfico uniuso (hasheado SHA-256 en DB con validez de 1 hora) y despacha email vía `EmailService`. Respuesta genérica 200 siempre para evitar enumeración.
+- `POST /reset-password`: Restablece la contraseña mediante token válido, actualiza el hash bcrypt, marca el token como consumido, actualiza `password_changed_at` e incrementa `session_version` para revocar todas las sesiones previas.
+- `POST /verify-email`: Valida token uniuso de verificación de correo y actualiza `email_verified_at` en el usuario.
+- `POST /resend-verification`: Reenvía correo de verificación con nuevo token seguro (rate limited por cuenta e IP).
+- `POST /revoke-all-sessions`: Incrementa `session_version` del usuario autenticado, invalidando instantáneamente todos los JWT emitidos anteriormente.
 
 ### 5.2 Restaurantes (`/api/v1/tenants`)
 - `GET /`: Lista membresías del usuario autenticado.
@@ -161,6 +166,8 @@ Todos los endpoints bajo `/api/v1` retornan respuestas estándar estructuradas c
 | **Compras** | Completo (`/api/v1/purchases/*`) | Cliente API listo; sin vista UI | Tests de servicio y esquemas verificados | `IMPLEMENTED` (API) |
 | **Costeo Recetas**| Completo (`/api/v1/recipes/[id]/cost`) | Sin vista UI | Tests de conversión, cálculo y servicio | `IMPLEMENTED` (API) |
 | **Menú y PVP** | Tablas SQL en migración 002 | No implementado | Ninguno | `PLANNED` |
+| **Módulo Proveedor (Seller) — DB** | Completo: 7 modelos Prisma globales + migración tenant 004 | No implementado | Schema validado + migración aplicada | `IMPLEMENTED` (DB) |
+| **Módulo Proveedor (Seller) — API** | No implementado (siguiente fase) | No implementado | Ninguno | `PLANNED` |
 | **SIPSA / DANE** | No implementado | No implementado | Ninguno | `PLANNED` |
 
 ---

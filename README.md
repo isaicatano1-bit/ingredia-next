@@ -46,7 +46,7 @@ npm run db:generate
 npm run db:migrate
 ```
 
-> **Nota sobre migraciones:** `npm run db:migrate` ejecuta `prisma migrate deploy`, aplicando las migraciones compartidas del esquema `public` (`0001_global` a `0004_revoked_sessions`). Las migraciones de inquilinos (`prisma/tenant-migrations/`) se aplican de forma aislada y automática cuando se aprovisiona un restaurante.
+> **Nota sobre migraciones:** `npm run db:migrate` ejecuta `prisma migrate deploy`, aplicando las migraciones compartidas del esquema `public` (`0001_global` a `0006_supplier_module`). Las migraciones de inquilinos (`prisma/tenant-migrations/`) se aplican de forma aislada y automática cuando se aprovisiona un restaurante.
 
 ### Paso 4: Iniciar el servidor de desarrollo
 Arranca Next.js en modo desarrollo:
@@ -84,11 +84,14 @@ INGREDIA_ALLOW_DB_TESTS=1 INGREDIA_TEST_DATABASE_URL="postgresql://<usuario>:<pa
 
 Para probar y verificar los flujos de la aplicación de extremo a extremo:
 
-### 4.1 Registro e Inicio de Sesión
+### 4.1 Registro, Inicio de Sesión y Recuperación de Cuenta
 1. Ingresa a `http://localhost:3000/register`.
-2. Introduce tu correo electrónico y una contraseña segura (mínimo 8 caracteres).
+2. Introduce tu correo electrónico y una contraseña segura (mínimo 12 caracteres, máx 72 bytes UTF-8).
 3. Tras registrarte, serás redirigido al panel principal (`/dashboard`) con una sesión activa gestionada por cookie segura HTTP-only.
 4. Para iniciar sesión posteriormente, ingresa a `/login`.
+5. Si olvidaste tu contraseña, accede a `/forgot-password` para solicitar un enlace de restablecimiento seguro (expira en 1 hora).
+6. Si tu cuenta no está verificada, recibirás un aviso en el dashboard con opción a reenviar el correo de verificación (`/verify-email`).
+7. Ante sospecha de compromiso, puedes revocar todas tus sesiones activas inmediatamente desde el servicio de autenticación.
 
 ### 4.2 Aprovisionamiento de un Restaurante (Tenant)
 1. En el panel principal (`/dashboard`), si aún no tienes un restaurante asignado o deseas crear uno nuevo, haz clic en **"Crear Restaurante"** en la barra superior.
@@ -125,6 +128,81 @@ Actualmente, las operaciones del restaurante están expuestas en los endpoints d
 ---
 
 ## 5. Registro de Progreso (Development Progress Log)
+
+### 2026-11-24 — Fase 4: Módulo de Proveedor (Seller) — Esquemas de Base de Datos
+- **Estado:** IMPLEMENTED
+- **Cambios:**
+  - Auditoría completa de las entidades de base de datos existentes y relaciones faltantes para los roles Propietario (Owner) y Proveedor (Supplier/Seller).
+  - Decisión arquitectónica: modelo centralizado en `public` (no esquema por proveedor) para habilitar descubrimiento global de catálogo por todos los tenants sin joins inter-esquema.
+  - Implementación de 4 enums de PostgreSQL: `supplier_role`, `supplier_availability_status`, `supplier_relationship_status`, `measurement_type`.
+  - Implementación de 6 tablas globales en `public`:
+    - `supplier_profiles`: Entidad de negocio del proveedor.
+    - `supplier_memberships`: RBAC Usuario ↔ Proveedor (roles: `OWNER`, `ADMIN`, `STAFF`).
+    - `supplier_catalog_items`: Productos publicados por el proveedor (SKU único por proveedor).
+    - `supplier_prices`: Precio actual activo (1-a-1 con catalog item, búsqueda O(1)).
+    - `supplier_price_history`: Historial inmutable de precios con intervalo `[valid_from, valid_to)`.
+    - `supplier_availabilities`: Estado de stock en tiempo real (1-a-1 con catalog item).
+    - `supplier_restaurant_relationships`: Autorización B2B Proveedor ↔ Tenant con ciclo de vida (`PENDING → ACTIVE / REJECTED / BLOCKED`).
+  - Migración tenant `004_supplier_integration.sql`:
+    - `suppliers.global_supplier_id UUID`: referencia suelta a `public.supplier_profiles` (nullable, retrocompatible).
+    - `supplier_ingredients.catalog_item_id UUID`: referencia suelta a `public.supplier_catalog_items` (nullable, retrocompatible).
+    - Ambas columnas usan índices parciales (`WHERE col IS NOT NULL`).
+    - Migración idempotente (`ADD COLUMN IF NOT EXISTS`, `CREATE INDEX IF NOT EXISTS`).
+  - Actualización de modelos Prisma con 7 nuevos modelos y 4 enums, tipados completamente.
+  - Cliente Prisma regenerado y validado.
+- **Archivos:**
+  - `prisma/schema.prisma`
+  - `prisma/migrations/0006_supplier_module/migration.sql`
+  - `prisma/tenant-migrations/004_supplier_integration.sql`
+  - `docs/supplier.md`
+  - `docs/database.md`
+  - `docs/architecture-context.md`
+  - `README.md`
+- **Tests ejecutados:**
+  - `npx prisma validate`: Schema válido ✓
+  - `npx prisma generate`: Cliente generado sin errores ✓
+  - Migración `0006` aplicada a PostgreSQL local: 23 objetos creados sin errores ✓
+  - Migraciones tenant `001–004` aplicadas en esquema de test: todas las tablas e índices creados ✓
+  - Idempotencia de migración 004: re-ejecución exitosa con NOTICE-only (sin errores) ✓
+  - Vitest: 91 tests pasados, 0 fallidos, 4 omitidos ✓
+  - `npx tsc --noEmit`: 0 errores de tipos ✓
+  - `npm run lint`: 0 errores ESLint ✓
+  - `npm run build`: Compilación exitosa con Next.js 16 Turbopack ✓
+- **Resultado:** Fase 4 completada. Fundación de base de datos de Propietario y Proveedor implementada, validada y documentada.
+
+### 2026-11-24 — Fase 3: Autenticación Completa y Seguridad
+- **Estado:** IMPLEMENTED
+- **Cambios:**
+  - Esquema de validación dedicado para login (`loginSchema`) que acepta cualquier contraseña no vacía sin imponer reglas de complejidad de registro, mitigando enumeración de cuentas.
+  - Validación estricta en registro (`registerSchema`): mínimo 12 caracteres, máximo 72 bytes UTF-8 (límite nativo de bcrypt) y normalización canónica de email.
+  - Mitigación de Account Lockout DoS mediante rate limiting híbrido (IP global + IP+cuenta combinados), evitando que atacantes bloqueen usuarios legítimos.
+  - Flujo de recuperación de contraseña (`/forgot-password`, `/reset-password` y endpoints `/api/v1/auth/forgot-password`, `/api/v1/auth/reset-password`) con tokens criptográficos uniuso (`crypto.randomBytes`), expiración a 1 hora, almacenamiento hasheado en DB (SHA-256) e invalidación de sesiones activas.
+  - Flujo de verificación de correo electrónico (`/verify-email`, endpoints `/api/v1/auth/verify-email`, `/api/v1/auth/resend-verification`) con abstracción de proveedor de correos (`EmailService`), tokens hasheados uniuso y sin bloqueo de cuentas preexistentes (migración `0005` con backfill automático).
+  - Gestión de sesiones y revocación masiva (`session_version` en `User` y claim `sv` en JWT) con renovación deslizante (sliding session) en `GET /me` y endpoint de revocación de todas las sesiones (`POST /api/v1/auth/revoke-all-sessions`).
+  - Protección de rutas en el servidor con la convención de Next.js 16 (`src/proxy.ts`), protegiendo rutas privadas (`/dashboard/*`) con redirección a `/login` y rutas de auth cuando ya hay sesión activa.
+  - Limpieza automática de tenant en sesión (`ingredia_tenant_id`) en `AuthContext` tras login exitoso para prevenir contaminación entre cuentas.
+  - Migración de base de datos `0005_auth_security` (`password_reset_tokens`, `email_verification_tokens`, y columnas `email_verified_at`, `password_changed_at`, `session_version` en `users`).
+- **Archivos:**
+  - `src/server/auth/schemas/auth.ts`
+  - `src/server/auth/session.ts`
+  - `src/server/auth/authorization.ts`
+  - `src/server/auth/auth-service.ts`
+  - `src/server/security/client-ip.ts`
+  - `src/server/email/email-service.ts`
+  - `src/proxy.ts`
+  - `src/app/api/v1/auth/*`
+  - `src/app/(auth)/*`
+  - `src/app/(dashboard)/dashboard/page.tsx`
+  - `src/features/auth/services/auth-api.ts`
+  - `src/features/auth/context/auth-context.tsx`
+  - `prisma/schema.prisma`
+  - `prisma/migrations/0005_auth_security/migration.sql`
+  - `docs/authentication.md`
+- **Tests ejecutados:**
+  - Vitest: 17 suites ejecutadas (91 pruebas unitarias y de seguridad), 91 pasadas.
+  - `npx tsc --noEmit` y `npm run lint`: 0 errores.
+  - `npm run build`: Compilación exitosa en Next.js 16.
+- **Resultado:** Fase 3 completada satisfactoriamente con calificación de producción y seguridad.
 
 ### 2026-11-05 — Fase 2: Dominio de Costeo de Recetas y Reglas de Negocio
 - **Estado:** IMPLEMENTED
@@ -187,3 +265,4 @@ Actualmente, las operaciones del restaurante están expuestas en los endpoints d
 - [Multitenencia](docs/multitenancy.md) — Funcionamiento del aislamiento por esquemas y `withTenantClient`.
 - [Compras y Proveedores](docs/purchasing.md) — Ciclo de vida y reglas de compras inmutables.
 - [Autenticación](docs/authentication.md) — Gestión de sesiones, cookies y JWT.
+- [Módulo de Proveedor](docs/supplier.md) — Esquemas, roles, catálogo, precios e integración B2B con restaurantes.

@@ -100,8 +100,13 @@ Todos los endpoints bajo `/api/v1` retornan respuestas estándar estructuradas c
 
 ### 5.2 Restaurantes (`/api/v1/tenants`)
 - `GET /`: Lista membresías del usuario autenticado.
-- `POST /`: Aprovisiona un nuevo restaurante con su esquema PostgreSQL aislado y aplica migraciones SQL iniciales (requiere `Idempotency-Key`).
+- `POST /`: Deshabilitado para aprovisionamiento directo; devuelve `410 APPROVAL_REQUIRED`.
 - `POST /switch`: Valida y confirma la selección de tenant del usuario.
+
+### 5.3 Administración global (`/api/v1/admin`, PLATFORM_ADMIN)
+- `GET /overview`, `/users`, `/users/[id]`, `/tenants`, `/tenants/[id]`, `/tenant-requests`, `/tenant-requests/[id]`.
+- `POST /tenant-requests/[id]/approve` y `/reject`: validan rol global persistido, origen, estado, provisioning reintentable y audit log.
+- `POST /api/v1/tenant-requests` y `GET /api/v1/tenant-requests`: creación y consulta personal de solicitudes.
 
 ### 5.3 Unidades de Medida (`/api/v1/units`)
 - `GET /`: Lista unidades del tenant (`page`, `limit`, filtro por `type`).

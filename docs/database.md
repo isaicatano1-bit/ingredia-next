@@ -12,6 +12,9 @@ erDiagram
   Tenant ||--o{ IdempotencyRecord : scopes
   Tenant ||--o| TenantProvisioningRequest : created_by
   User ||--o{ SupplierMembership : "belongs to (supplier)"
+  User ||--o{ TenantCreationRequest : "requests"
+  User ||--o{ AdminAuditEvent : "reviews"
+  Tenant ||--o| TenantCreationRequest : "created by"
   SupplierProfile ||--o{ SupplierMembership : "staffed by"
   SupplierProfile ||--o{ SupplierCatalogItem : "publishes"
   SupplierProfile ||--o{ SupplierRestaurantRelationship : "contracts"
@@ -36,6 +39,8 @@ erDiagram
 
 `User`, `Tenant`, `Membership`, and `IdempotencyRecord` are shared tables. Every entity from `Unit` onward is created inside the tenant schema. No business foreign key crosses tenant schemas.
 
+Migration `0007_global_admin` adds `users.global_role` (`USER` by default, `PLATFORM_ADMIN` only by operator bootstrap), `tenant_creation_requests`, and `admin_audit_events`. Requests have a partial unique constraint allowing at most one `PENDING` or `PROVISIONING` request per applicant. `PROVISIONING` is a recoverable state; retries use the request UUID as the stable tenant ID.
+
 ## Applying global migrations
 
 Set `DATABASE_URL` and `DIRECT_URL`, generate the client with `npm run db:generate`, and apply reviewed migrations with `npm run db:migrate` (`prisma migrate deploy`). Create new shared-schema migrations in development with `prisma migrate dev`; never substitute `prisma db push` for migration history. Do not run migrations automatically as part of build or code generation.
@@ -54,7 +59,7 @@ Deletion policy: deleting a user removes membership rows and their tenant provis
 
 For an existing tenant, call `migrateTenantSchema(tenantId)`. It validates the internal UUID, loads that exact tenant's row from `public.tenants`, verifies that the stored schema matches the server-derived name, then applies only that tenant's missing versions transactionally. It serializes work per schema with a PostgreSQL advisory lock. An already-applied migration whose checksum changes causes a clear failure. Keep applied migration files immutable and add a new numbered SQL file for each evolution. If a tenant has untracked/manual schema drift, inspect and reconcile it before migration; do not mark it current by hand without verifying its structure. A separate deployment orchestrator can enumerate trusted tenant IDs and call this operation one tenant at a time.
 
-Both services use `TENANT_PROVISIONING_DATABASE_URL`, falling back to `DIRECT_URL`. This connection must be allowed to create schemas and tables; the regular runtime pool should use a least-privilege pooled connection. Keep credentials in server-only environment variables, never in `NEXT_PUBLIC_*` or committed `.env` files. `POST /api/v1/tenants` authenticates the caller, uses an owner-scoped idempotency key, mints a stable internal UUID, then invokes provisioning. The runtime tenant data pool receives only a membership-derived context and verifies the schema against that UUID.
+Both services use `TENANT_PROVISIONING_DATABASE_URL`, falling back to `DIRECT_URL`. This connection must be allowed to create schemas and tables; the regular runtime pool should use a least-privilege pooled connection. Keep credentials in server-only environment variables, never in `NEXT_PUBLIC_*` or committed `.env` files. Restaurant requests are approved through the platform admin workflow, which mints the stable tenant UUID from the request ID and invokes `provisionTenant`. Direct `POST /api/v1/tenants` provisioning is disabled. The runtime tenant data pool receives only a membership-derived context and verifies the schema against that UUID.
 
 The tenant migrations start with `001_ingredients.sql`, extend the domain in `002_restaurant_domain.sql`, and add purchase lifecycle rules in `003_supplier_purchasing_lifecycle.sql`. The second migration promotes legacy ingredient unit strings into tenant-local `units`; recognized names get `MASS`, `VOLUME`, or `COUNT`, and unknown non-empty names are retained as `OTHER`. Do not use `OTHER` for automatic conversion or costing until an explicit compatibility rule exists. Repeated ingredients in one recipe remain allowed because preparation states may differ.
 

@@ -32,13 +32,13 @@ export default function RegisterPage() {
       return;
     }
 
-    if (password.length < 12) {
-      setErrorMessage("La contraseña debe tener al menos 12 caracteres por seguridad.");
+    if (password.length < 6) {
+      setErrorMessage("La contraseña debe tener al menos 6 caracteres.");
       return;
     }
 
-    if (new TextEncoder().encode(password).byteLength > 72) {
-      setErrorMessage("La contraseña no debe superar los 72 bytes.");
+    if (password.length > 15) {
+      setErrorMessage("La contraseña no debe superar los 15 caracteres.");
       return;
     }
 
@@ -70,7 +70,7 @@ export default function RegisterPage() {
     }
   };
 
-  const isPasswordLongEnough = password.length >= 12;
+  const isPasswordValid = password.length >= 6 && password.length <= 15;
   const doPasswordsMatch = password.length > 0 && password === confirmPassword;
 
   return (
@@ -126,12 +126,12 @@ export default function RegisterPage() {
             </label>
             <span
               className={`text-[11px] font-medium transition-colors ${
-                isPasswordLongEnough
+                isPasswordValid
                   ? "text-emerald-600 dark:text-emerald-400"
                   : "text-zinc-500"
               }`}
             >
-              {password.length}/12 caracteres mínimos
+              {password.length}/6–15 caracteres
             </span>
           </div>
           <input
@@ -139,11 +139,12 @@ export default function RegisterPage() {
             type="password"
             autoComplete="new-password"
             required
-            minLength={12}
+            minLength={6}
+            maxLength={15}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             disabled={isSubmitting}
-            placeholder="Mínimo 12 caracteres"
+            placeholder="Mínimo 6 caracteres"
             className="w-full px-3.5 py-2.5 text-sm bg-zinc-50 dark:bg-zinc-950 border border-zinc-300 dark:border-zinc-700 rounded-xl focus:outline-hidden focus:ring-2 focus:ring-emerald-500 focus:border-transparent transition-all disabled:opacity-50"
           />
         </div>
@@ -183,7 +184,7 @@ export default function RegisterPage() {
 
         <button
           type="submit"
-          disabled={isSubmitting || !isPasswordLongEnough || !doPasswordsMatch}
+          disabled={isSubmitting || !isPasswordValid || !doPasswordsMatch}
           className="w-full flex items-center justify-center gap-2 mt-2 py-2.5 px-4 text-sm font-semibold text-white bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 disabled:opacity-60 disabled:cursor-not-allowed rounded-xl shadow-xs transition-colors cursor-pointer"
         >
           {isSubmitting ? (

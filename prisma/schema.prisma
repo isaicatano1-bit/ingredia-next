@@ -17,13 +17,30 @@ enum MembershipRole {
   @@schema("public")
 }
 
+enum GlobalRole {
+  USER
+  PLATFORM_ADMIN
+
+  @@schema("public")
+}
+
+enum TenantRequestStatus {
+  PENDING
+  PROVISIONING
+  APPROVED
+  REJECTED
+
+  @@schema("public")
+}
+
 model User {
-  id                      String                     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  email                   String                     @unique
-  passwordHash            String                     @map("password_hash")
-  emailVerifiedAt         DateTime?                  @map("email_verified_at") @db.Timestamptz(6)
-  passwordChangedAt       DateTime?                  @map("password_changed_at") @db.Timestamptz(6)
-  sessionVersion          Int                        @default(1) @map("session_version")
+  id                      String                      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  email                   String                      @unique
+  passwordHash            String                      @map("password_hash")
+  emailVerifiedAt         DateTime?                   @map("email_verified_at") @db.Timestamptz(6)
+  passwordChangedAt       DateTime?                   @map("password_changed_at") @db.Timestamptz(6)
+  sessionVersion          Int                         @default(1) @map("session_version")
+  globalRole              GlobalRole                  @default(USER) @map("global_role")
   memberships             Membership[]
   provisioningRequests    TenantProvisioningRequest[]
   revokedSessions         RevokedSession[]
@@ -31,24 +48,74 @@ model User {
   emailVerificationTokens EmailVerificationToken[]
   supplierMemberships     SupplierMembership[]
   supplierPriceChanges    SupplierPriceHistory[]
-  createdAt               DateTime                   @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt               DateTime                   @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  tenantRequests          TenantCreationRequest[]     @relation("TenantRequestApplicant")
+  reviewedTenantRequests  TenantCreationRequest[]     @relation("TenantRequestReviewer")
+  adminAuditEvents        AdminAuditEvent[]
+  createdAt               DateTime                    @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt               DateTime                    @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   @@map("users")
   @@schema("public")
 }
 
 model Tenant {
-  id                       String                           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  name                     String
-  schemaName               String                           @unique @map("schema_name")
-  memberships              Membership[]
-  idempotencyRecords       IdempotencyRecord[]
-  provisioningRequest      TenantProvisioningRequest?
-  supplierRelationships    SupplierRestaurantRelationship[]
-  createdAt                DateTime                         @default(now()) @map("created_at") @db.Timestamptz(6)
+  id                    String                           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name                  String
+  schemaName            String                           @unique @map("schema_name")
+  memberships           Membership[]
+  idempotencyRecords    IdempotencyRecord[]
+  provisioningRequest   TenantProvisioningRequest?
+  supplierRelationships SupplierRestaurantRelationship[]
+  creationRequest       TenantCreationRequest?
+  createdAt             DateTime                         @default(now()) @map("created_at") @db.Timestamptz(6)
 
   @@map("tenants")
+  @@schema("public")
+}
+
+model TenantCreationRequest {
+  id                String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  applicantUserId   String              @map("applicant_user_id") @db.Uuid
+  businessName      String              @map("business_name")
+  legalName         String?             @map("legal_name")
+  businessType      String              @map("business_type")
+  country           String
+  city              String
+  address           String?
+  contactPhone      String?             @map("contact_phone")
+  businessEmail     String?             @map("business_email")
+  description       String?
+  status            TenantRequestStatus @default(PENDING)
+  rejectionReason   String?             @map("rejection_reason")
+  reviewedByUserId  String?             @map("reviewed_by_user_id") @db.Uuid
+  reviewedAt        DateTime?           @map("reviewed_at") @db.Timestamptz(6)
+  tenantId          String?             @unique @map("tenant_id") @db.Uuid
+  provisioningError String?             @map("provisioning_error")
+  createdAt         DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime            @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  applicant         User                @relation("TenantRequestApplicant", fields: [applicantUserId], references: [id], onDelete: Restrict)
+  reviewer          User?               @relation("TenantRequestReviewer", fields: [reviewedByUserId], references: [id], onDelete: SetNull)
+  tenant            Tenant?             @relation(fields: [tenantId], references: [id], onDelete: SetNull)
+
+  @@index([status, createdAt])
+  @@index([applicantUserId, createdAt])
+  @@map("tenant_creation_requests")
+  @@schema("public")
+}
+
+model AdminAuditEvent {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  actorUserId String   @map("actor_user_id") @db.Uuid
+  action      String
+  targetType  String   @map("target_type")
+  targetId    String   @map("target_id") @db.Uuid
+  metadata    Json     @default("{}")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  actor       User     @relation(fields: [actorUserId], references: [id], onDelete: Restrict)
+
+  @@index([createdAt])
+  @@index([targetType, targetId])
+  @@map("admin_audit_events")
   @@schema("public")
 }
 
@@ -198,23 +265,23 @@ enum MeasurementType {
 /// A verified supplier business entity on the Ingredia platform.
 /// One user may hold memberships in multiple SupplierProfiles (e.g., owner of two separate companies).
 model SupplierProfile {
-  id                    String                           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  name                  String
-  legalName             String?                          @map("legal_name")
-  taxId                 String?                          @map("tax_id")
-  contactEmail          String?                          @map("contact_email")
-  contactPhone          String?                          @map("contact_phone")
-  address               String?
-  city                  String?
-  countryCode           String                           @default("ES") @map("country_code") @db.Char(2)
-  defaultCurrencyCode   String                           @default("EUR") @map("default_currency_code") @db.VarChar(3)
-  isVerified            Boolean                          @default(false) @map("is_verified")
-  archivedAt            DateTime?                        @map("archived_at") @db.Timestamptz(6)
-  createdAt             DateTime                         @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt             DateTime                         @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
-  memberships           SupplierMembership[]
-  catalogItems          SupplierCatalogItem[]
-  restaurantRelations   SupplierRestaurantRelationship[]
+  id                  String                           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name                String
+  legalName           String?                          @map("legal_name")
+  taxId               String?                          @map("tax_id")
+  contactEmail        String?                          @map("contact_email")
+  contactPhone        String?                          @map("contact_phone")
+  address             String?
+  city                String?
+  countryCode         String                           @default("ES") @map("country_code") @db.Char(2)
+  defaultCurrencyCode String                           @default("EUR") @map("default_currency_code") @db.VarChar(3)
+  isVerified          Boolean                          @default(false) @map("is_verified")
+  archivedAt          DateTime?                        @map("archived_at") @db.Timestamptz(6)
+  createdAt           DateTime                         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime                         @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  memberships         SupplierMembership[]
+  catalogItems        SupplierCatalogItem[]
+  restaurantRelations SupplierRestaurantRelationship[]
 
   @@index([name])
   @@index([isVerified])

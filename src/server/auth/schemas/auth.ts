@@ -10,9 +10,8 @@ export const registerSchema = z.object({
   email: z.string().trim().email().max(254).transform((value) => value.toLowerCase()),
   password: z
     .string()
-    .min(12, "Password must be at least 12 characters.")
-    .max(128)
-    .refine((value) => new TextEncoder().encode(value).byteLength <= 72, "Password must be at most 72 UTF-8 bytes."),
+    .min(6, "Password must be at least 6 characters.")
+    .max(15, "Password must be at most 15 characters."),
 }).strict();
 
 export const credentialsSchema = registerSchema;
@@ -25,9 +24,8 @@ export const resetPasswordSchema = z.object({
   token: z.string().trim().min(32).max(128),
   password: z
     .string()
-    .min(12, "Password must be at least 12 characters.")
-    .max(128)
-    .refine((value) => new TextEncoder().encode(value).byteLength <= 72, "Password must be at most 72 UTF-8 bytes."),
+    .min(6, "Password must be at least 6 characters.")
+    .max(15, "Password must be at most 15 characters."),
 }).strict();
 
 export const verifyEmailSchema = z.object({

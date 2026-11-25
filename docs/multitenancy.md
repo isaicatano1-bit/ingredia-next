@@ -6,7 +6,9 @@
 After cookie authentication, the resolver (`resolveTenant`) reads the selected UUID from `x-tenant-id` (or `tenantId` on collection GETs), checks membership and role against `public.memberships` on every request, and verifies the canonical schema mapping. A tenant ID is only a selector; membership is the authorization proof. The `pg` tenant pool re-derives the schema from the UUID and uses a validated identifier plus transaction-local `search_path`. All SQL values are bound parameters.
 
 ## Dynamic Schema Lifecycle
-`POST /api/v1/tenants` authenticates the caller, requires an owner-scoped idempotency key, derives a stable internal UUID from owner and key, then invokes the server-only provisioning service. It does not accept a tenant ID or schema name. `migrateTenantSchema(tenantId)` remains an operator-controlled deployment operation that verifies the tenant row before applying only that tenant's pending migrations.
+`provisionTenant()` is a server-only service. It accepts only a server-minted UUID, derives a stable internal UUID and schema mapping, and never accepts a schema name. `migrateTenantSchema(tenantId)` remains an operator-controlled deployment operation that verifies the tenant row before applying only that tenant's pending migrations.
+
+Restaurant creation now begins at `POST /api/v1/tenant-requests`; the legacy `POST /api/v1/tenants` route no longer provisions directly. Only a platform admin can approve a request. Approval creates the tenant through `provisionTenant`, which derives the tenant schema from the request UUID and applies the full current tenant migration set (`001`–`004`). Admin APIs read only `public` metadata and never call `withTenantClient`.
 
 The privileged provisioning connection uses `TENANT_PROVISIONING_DATABASE_URL`, falling back to `DIRECT_URL`. Give it schema creation rights; keep the runtime pool least-privileged. Credentials stay server-side and out of `NEXT_PUBLIC_*` variables.
 

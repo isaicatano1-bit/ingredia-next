@@ -1,7 +1,7 @@
 import { apiRequest } from "@/lib/api-client";
 
 export type Credentials = { email: string; password: string };
-export type SessionUser = { id: string; email: string; emailVerifiedAt?: string | null };
+export type SessionUser = { id: string; email: string; emailVerifiedAt?: string | null; globalRole?: "USER" | "PLATFORM_ADMIN" };
 export type TenantMembership = { id: string; name: string; role: "OWNER" | "ADMIN" | "MEMBER" };
 export type CurrentUser = { user: SessionUser; tenants: TenantMembership[] };
 
@@ -38,14 +38,8 @@ export async function selectTenant(tenantId: string) {
   ).data.tenant;
 }
 
-export async function createTenant(name: string, idempotencyKey: string) {
-  return (
-    await apiRequest<{ data: { tenantId: string; schemaName: string } }>("/api/v1/tenants", {
-      method: "POST",
-      headers: { "Idempotency-Key": idempotencyKey },
-      body: JSON.stringify({ name }),
-    })
-  ).data;
+export async function submitTenantRequest(data: { businessName: string; businessType: string; country: string; city: string; legalName?: string; address?: string; contactPhone?: string; businessEmail?: string; description?: string }) {
+  return (await apiRequest<{ data: { id: string; status: string } }>("/api/v1/tenant-requests", { method: "POST", body: JSON.stringify(data) })).data;
 }
 
 export async function forgotPassword(email: string) {

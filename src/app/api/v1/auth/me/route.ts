@@ -17,6 +17,7 @@ export async function GET(request: Request): Promise<Response> {
         id: user.id,
         email: user.email,
         emailVerifiedAt: user.emailVerifiedAt,
+        globalRole: user.globalRole,
       },
       tenants: memberships.map(({ role, tenant }) => ({ ...tenant, role })),
     });

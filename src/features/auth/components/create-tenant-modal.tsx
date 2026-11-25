@@ -1,147 +1,45 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { useAuth } from "../context/auth-context";
 import { ApiError } from "@/lib/api-client";
+import { submitTenantRequest } from "../services/auth-api";
 
-type CreateTenantModalProps = {
-  isOpen: boolean;
-  onClose: () => void;
-  onCreated?: (tenantId: string) => void;
-};
+type Props = { isOpen: boolean; onClose: () => void; onCreated?: () => void };
 
-export function CreateTenantModal({
-  isOpen,
-  onClose,
-  onCreated,
-}: CreateTenantModalProps) {
-  const { createTenant } = useAuth();
-  const [name, setName] = useState("");
-  const [isSubmitting, setIsSubmitting] = useState(false);
+export function CreateTenantModal({ isOpen, onClose, onCreated }: Props) {
   const [error, setError] = useState<string | null>(null);
-
+  const [busy, setBusy] = useState(false);
   if (!isOpen) return null;
-
-  const handleSubmit = async (e: FormEvent) => {
-    e.preventDefault();
-    const trimmed = name.trim();
-    if (trimmed.length < 2 || trimmed.length > 120) {
-      setError("El nombre del restaurante debe tener entre 2 y 120 caracteres.");
-      return;
-    }
-
-    setIsSubmitting(true);
-    setError(null);
-
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); setBusy(true); setError(null);
+    const form = new FormData(event.currentTarget);
+    const data = Object.fromEntries(form.entries());
     try {
-      const result = await createTenant(trimmed);
-      setName("");
-      onClose();
-      if (onCreated) onCreated(result.tenantId);
-    } catch (err) {
-      if (err instanceof ApiError) {
-        if (err.code === "RATE_LIMITED") {
-          setError("Has alcanzado el límite de creación de restaurantes. Espera antes de intentar de nuevo.");
-        } else {
-          setError(err.message);
-        }
-      } else {
-        setError("Ocurrió un error inesperado al crear el restaurante.");
-      }
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
-
-  return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-150"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="modal-title"
-    >
-      <div className="relative w-full max-w-md p-6 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl shadow-2xl">
-        <div className="flex items-center justify-between mb-4">
-          <div className="flex items-center gap-2">
-            <div className="flex items-center justify-center w-8 h-8 rounded-lg bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400 font-bold text-sm">
-              🏢
-            </div>
-            <h2 id="modal-title" className="text-lg font-semibold text-zinc-900 dark:text-zinc-50">
-              Nuevo Restaurante
-            </h2>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            disabled={isSubmitting}
-            aria-label="Cerrar ventana modal"
-            className="p-1 text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
-          >
-            ✕
-          </button>
-        </div>
-
-        <p className="text-sm text-zinc-600 dark:text-zinc-400 mb-5">
-          Crea un nuevo espacio de trabajo aislado para gestionar las operaciones, recetas e insumos de tu restaurante.
-        </p>
-
-        {error && (
-          <div
-            role="alert"
-            className="p-3 mb-4 text-sm text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900/60 rounded-xl"
-          >
-            {error}
-          </div>
-        )}
-
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div>
-            <label
-              htmlFor="tenant-name"
-              className="block text-xs font-semibold uppercase tracking-wider text-zinc-700 dark:text-zinc-300 mb-1.5"
-            >
-              Nombre del Restaurante / Organización
-            </label>
-            <input
-              id="tenant-name"
-              type="text"
-              required
-              minLength={2}
-              maxLength={120}
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="Ej. Trattoria Bella Vista"
-              disabled={isSubmitting}
-              className="w-full px-3.5 py-2.5 text-sm bg-zinc-50 dark:bg-zinc-950 border border-zinc-300 dark:border-zinc-700 rounded-xl focus:outline-hidden focus:ring-2 focus:ring-emerald-500 focus:border-transparent transition-all"
-            />
-          </div>
-
-          <div className="flex items-center justify-end gap-3 pt-2">
-            <button
-              type="button"
-              onClick={onClose}
-              disabled={isSubmitting}
-              className="px-4 py-2 text-sm font-medium text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded-xl transition-colors"
-            >
-              Cancelar
-            </button>
-            <button
-              type="submit"
-              disabled={isSubmitting || name.trim().length < 2}
-              className="flex items-center justify-center gap-2 px-5 py-2 text-sm font-semibold text-white bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 disabled:opacity-50 disabled:cursor-not-allowed rounded-xl shadow-xs transition-colors"
-            >
-              {isSubmitting ? (
-                <>
-                  <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                  Aprovisionando...
-                </>
-              ) : (
-                "Crear Restaurante"
-              )}
-            </button>
-          </div>
-        </form>
+      await submitTenantRequest({ businessName: String(data.businessName), businessType: String(data.businessType), country: String(data.country), city: String(data.city), legalName: String(data.legalName || "") || undefined, address: String(data.address || "") || undefined, contactPhone: String(data.contactPhone || "") || undefined, businessEmail: String(data.businessEmail || "") || undefined, description: String(data.description || "") || undefined });
+      onCreated?.(); onClose();
+    } catch (e) { setError(e instanceof ApiError ? e.message : "No se pudo enviar la solicitud."); }
+    finally { setBusy(false); }
+  }
+  return <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" role="dialog" aria-modal="true" aria-labelledby="tenant-request-title">
+    <form onSubmit={submit} className="max-h-[90vh] w-full max-w-2xl space-y-4 overflow-y-auto rounded-2xl border border-zinc-200 bg-white p-6 shadow-2xl dark:border-zinc-800 dark:bg-zinc-900">
+      <div className="flex items-start justify-between"><div><h2 id="tenant-request-title" className="text-xl font-bold">Solicitar restaurante</h2><p className="mt-1 text-sm text-zinc-500">Un administrador revisará los datos antes de crear el espacio de trabajo.</p></div><button type="button" onClick={onClose} disabled={busy} aria-label="Cerrar">✕</button></div>
+      {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field name="businessName" label="Nombre comercial *" required />
+        <Field name="businessType" label="Tipo de negocio *" placeholder="Restaurante, cafetería…" required />
+        <Field name="country" label="País *" required />
+        <Field name="city" label="Ciudad *" required />
+        <Field name="legalName" label="Razón social" />
+        <Field name="businessEmail" label="Correo del negocio" type="email" />
+        <Field name="contactPhone" label="Teléfono de contacto" />
+        <Field name="address" label="Dirección" />
+        <label className="sm:col-span-2"><span className="mb-1 block text-sm font-medium">Descripción</span><textarea name="description" maxLength={1000} rows={3} className="w-full rounded-lg border border-zinc-300 bg-transparent p-2.5 text-sm dark:border-zinc-700" /></label>
       </div>
-    </div>
-  );
+      <div className="flex justify-end gap-3"><button type="button" onClick={onClose} disabled={busy} className="rounded-lg border px-4 py-2 text-sm">Cancelar</button><button disabled={busy} className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{busy ? "Enviando…" : "Enviar solicitud"}</button></div>
+    </form>
+  </div>;
+}
+
+function Field({ name, label, required, type = "text", placeholder }: { name: string; label: string; required?: boolean; type?: string; placeholder?: string }) {
+  return <label><span className="mb-1 block text-sm font-medium">{label}</span><input name={name} type={type} required={required} placeholder={placeholder} className="w-full rounded-lg border border-zinc-300 bg-transparent p-2.5 text-sm dark:border-zinc-700" /></label>;
 }

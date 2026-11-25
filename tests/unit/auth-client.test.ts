@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  createTenant,
   forgotPassword,
   getCurrentUser,
   login,
@@ -160,8 +159,9 @@ describe("api-client and auth-api services", () => {
     );
   });
 
-  it("createTenant calls /api/v1/tenants with name and Idempotency-Key", async () => {
-    const mockCreated = { tenantId: "t-new", schemaName: "tenant_tnew" };
+  it("submits a tenant creation request for administrator review", async () => {
+    const request = { businessName: "Trattoria Roma", businessType: "Restaurant", country: "Colombia", city: "Bogota" };
+    const mockCreated = { id: "request-id", status: "PENDING" };
     const fetchMock = vi.fn().mockResolvedValue({
       ok: true,
       status: 201,
@@ -169,17 +169,16 @@ describe("api-client and auth-api services", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
 
-    const created = await createTenant("Trattoria Roma", "idem-key-12345");
+    const { submitTenantRequest } = await import("../../src/features/auth/services/auth-api");
+    const created = await submitTenantRequest(request);
     expect(created).toEqual(mockCreated);
     expect(fetchMock).toHaveBeenCalledWith(
-      "/api/v1/tenants",
+      "/api/v1/tenant-requests",
       expect.objectContaining({
         method: "POST",
-        body: JSON.stringify({ name: "Trattoria Roma" }),
+        body: JSON.stringify(request),
       }),
     );
-    const [, options] = fetchMock.mock.calls[0];
-    expect(options.headers.get("Idempotency-Key")).toBe("idem-key-12345");
   });
 
   it("forgotPassword calls /api/v1/auth/forgot-password with email", async () => {

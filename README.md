@@ -46,7 +46,7 @@ npm run db:generate
 npm run db:migrate
 ```
 
-> **Nota sobre migraciones:** `npm run db:migrate` ejecuta `prisma migrate deploy`, aplicando las migraciones compartidas del esquema `public` (`0001_global` a `0006_supplier_module`). Las migraciones de inquilinos (`prisma/tenant-migrations/`) se aplican de forma aislada y automática cuando se aprovisiona un restaurante.
+> **Nota sobre migraciones:** `npm run db:migrate` ejecuta `prisma migrate deploy`, aplicando las migraciones compartidas del esquema `public` (`0001_global` a `0007_global_admin`). Las migraciones de inquilinos (`prisma/tenant-migrations/`) se aplican de forma aislada y automática cuando se aprueba y aprovisiona un restaurante.
 
 ### Paso 4: Iniciar el servidor de desarrollo
 Arranca Next.js en modo desarrollo:
@@ -94,13 +94,15 @@ Para probar y verificar los flujos de la aplicación de extremo a extremo:
 7. Ante sospecha de compromiso, puedes revocar todas tus sesiones activas inmediatamente desde el servicio de autenticación.
 
 ### 4.2 Aprovisionamiento de un Restaurante (Tenant)
-1. En el panel principal (`/dashboard`), si aún no tienes un restaurante asignado o deseas crear uno nuevo, haz clic en **"Crear Restaurante"** en la barra superior.
-2. Ingresa el nombre comercial de tu restaurante y confirma.
-3. El backend aprovisionará de forma atómica:
+1. En el panel principal (`/dashboard`), solicita un restaurante y completa los datos básicos del negocio.
+2. Un administrador de plataforma revisa la solicitud en `/admin/tenant-requests`.
+3. Al aprobarla, el backend aprovisiona de forma atómica:
    - El registro del restaurante en `public.tenants`.
    - Tu membresía con rol `OWNER` en `public.memberships`.
    - Un esquema PostgreSQL exclusivo (`tenant_<uuid_hex>`) con todas las tablas y restricciones de integridad del dominio gastronómico.
-4. Puedes alternar entre tus diferentes restaurantes desde el selector en la esquina superior derecha.
+4. El solicitante recibe el rol `OWNER` y puede alternar entre restaurantes desde el selector.
+
+Consulta [`docs/admin.md`](docs/admin.md) para el ciclo de aprobación y el procedimiento seguro para asignar al primer administrador.
 
 ### 4.3 Flujo Operativo de la API Backend (v1)
 Actualmente, las operaciones del restaurante están expuestas en los endpoints de la API v1. Todas las peticiones a endpoints de negocio requieren:

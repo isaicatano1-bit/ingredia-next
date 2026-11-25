@@ -8,6 +8,7 @@ export type Role = "OWNER" | "ADMIN" | "MEMBER";
 export type AuthenticatedUser = {
   id: string;
   email: string;
+  globalRole?: "USER" | "PLATFORM_ADMIN";
   emailVerifiedAt?: Date | null;
   sessionVersion?: number;
 };
@@ -19,7 +20,7 @@ export async function authenticate(request: Request): Promise<AuthenticatedUser>
   const session = await readSessionDetails(token);
   const user = await prisma.user.findUnique({
     where: { id: session.userId },
-    select: { id: true, email: true, sessionVersion: true, emailVerifiedAt: true },
+    select: { id: true, email: true, sessionVersion: true, emailVerifiedAt: true, globalRole: true },
   });
   if (!user) throw new AppError("Authentication is required.", 401, "AUTH_REQUIRED");
   if (user.sessionVersion > session.sessionVersion) {
@@ -28,9 +29,19 @@ export async function authenticate(request: Request): Promise<AuthenticatedUser>
   return {
     id: user.id,
     email: user.email,
+    globalRole: user.globalRole,
     emailVerifiedAt: user.emailVerifiedAt,
     sessionVersion: user.sessionVersion,
   };
+}
+
+/** Resolve platform authority from the persisted user record on every admin request. */
+export async function requirePlatformAdmin(request: Request): Promise<AuthenticatedUser> {
+  const user = await authenticate(request);
+  if (user.globalRole !== "PLATFORM_ADMIN") {
+    throw new AppError("You do not have permission for this operation.", 403, "FORBIDDEN");
+  }
+  return user;
 }
 
 export async function resolveTenant(request: Request, requiredRoles?: Role[]): Promise<{ user: AuthenticatedUser; tenant: AuthorizedTenant }> {

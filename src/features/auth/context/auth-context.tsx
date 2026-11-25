@@ -9,7 +9,6 @@ import {
   type ReactNode,
 } from "react";
 import {
-  createTenant as apiCreateTenant,
   getCurrentUser,
   login as apiLogin,
   logout as apiLogout,
@@ -33,7 +32,6 @@ export type AuthContextValue = {
   register: (credentials: Credentials) => Promise<void>;
   logout: () => Promise<void>;
   selectTenant: (tenantId: string) => Promise<void>;
-  createTenant: (name: string) => Promise<{ tenantId: string; schemaName: string }>;
   refreshUser: () => Promise<void>;
   resendVerification: (email?: string) => Promise<{ message: string; alreadyVerified?: boolean }>;
   revokeAllSessions: () => Promise<void>;
@@ -170,19 +168,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [],
   );
 
-  const createTenant = useCallback(
-    async (name: string) => {
-      const idempotencyKey = crypto.randomUUID();
-      const result = await apiCreateTenant(name, idempotencyKey);
-      await refreshUser();
-      if (typeof window !== "undefined") {
-        localStorage.setItem(TENANT_STORAGE_KEY, result.tenantId);
-      }
-      return result;
-    },
-    [refreshUser],
-  );
-
   const resendVerification = useCallback(async (email?: string) => {
     return await apiResendVerification(email);
   }, []);
@@ -215,7 +200,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         register,
         logout,
         selectTenant,
-        createTenant,
         refreshUser,
         resendVerification,
         revokeAllSessions,

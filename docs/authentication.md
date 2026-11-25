@@ -91,3 +91,7 @@ Ingredia supports two levels of session revocation:
   - **Login:** Max 25 attempts / 15 min per IP; max 6 attempts / 15 min per (IP + Email) tuple. Prevents cross-IP account lockout attacks.
   - **Register:** Max 5 registrations / hour per IP; max 5 per email.
   - **Recovery:** Max 10 requests / hour per IP; max 3 per email.
+
+## 8. Platform administrator role
+
+`users.global_role` is independent of restaurant `MembershipRole` and `SupplierRole`. Every admin API handler authenticates the existing HTTP-only session and reads the current global role from PostgreSQL on each request. A request payload, tenant membership, supplier membership, or browser storage value cannot grant platform privileges. See [`admin.md`](admin.md) for the operator-only first-admin bootstrap process.

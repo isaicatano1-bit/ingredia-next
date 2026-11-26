@@ -13,6 +13,7 @@ const querySchema = z.object({
   sellingPrice: z.coerce.number().positive().optional(),
   supplierOverrides: z.string().optional(), // JSON-encoded string { [ingredientId]: supplierId }
 });
+const supplierOverridesSchema = z.record(z.uuid(), z.uuid());
 
 async function parseRecipeId(context: Context): Promise<string> {
   const params = await context.params;
@@ -36,18 +37,18 @@ export async function GET(request: Request, context: Context): Promise<Response>
     }
 
     let parsedSupplierOverrides: Record<string, string> | undefined;
-    if (parsedQuery.data.supplierOverrides) {
+    if (parsedQuery.data.supplierOverrides !== undefined) {
+      let raw: unknown;
       try {
-        const raw = JSON.parse(parsedQuery.data.supplierOverrides);
-        if (typeof raw === "object" && raw !== null && !Array.isArray(raw)) {
-          parsedSupplierOverrides = raw as Record<string, string>;
-        }
+        raw = JSON.parse(parsedQuery.data.supplierOverrides);
       } catch {
-        return Response.json(
-          { error: { code: "VALIDATION_ERROR", message: "supplierOverrides must be a valid JSON object." } },
-          { status: 400 },
-        );
+        throw new AppError("supplierOverrides must be a valid JSON object.", 400, "VALIDATION_ERROR");
       }
+      const overrides = supplierOverridesSchema.safeParse(raw);
+      if (!overrides.success) {
+        throw new AppError("supplierOverrides must map ingredient UUIDs to supplier UUIDs.", 400, "VALIDATION_ERROR");
+      }
+      parsedSupplierOverrides = overrides.data;
     }
 
     const costResult = await calculateRecipeCost(tenant, recipeId, {
@@ -59,7 +60,7 @@ export async function GET(request: Request, context: Context): Promise<Response>
 
     return success(costResult);
   } catch (error) {
-    return failure(error);
+    return failure(error, request);
   }
 }
 

@@ -1,5 +1,141 @@
 # Auditoría del backend Ingredia
 
+## Auditoría de API y producción en EC2
+
+El diagnóstico de la revisión `0d2a169` está en [el procedimiento de recuperación de EC2](ec2-production.md). La causa del 403 fue el origen público malformado de la copia activa. La instancia solo tenía Nginx en HTTP y PM2 servía otra ruta distinta del checkout de CI. La conexión verificada de producción es RDS PostgreSQL 18.3 y tiene `0001`–`0004`. Faltan `0005`–`0009` y no hay tenants aprovisionados. El Supabase local es un destino diferente y su certificado no pasó la verificación desde el equipo de desarrollo.
+
+### Inventario de rutas
+
+Todas las rutas tienen prefijo `/api/v1`. **Funcional** indica que se ejercitó el camino principal de esa ruta en pruebas locales, con la evidencia indicada. **Parcial** conserva el contrato revisado y describe el recorrido pendiente. **Bloqueado en EC2** aplica a registro e inicio de sesión por la configuración observada. Las rutas de sesión y negocio requieren el esquema posterior a `0004` y tampoco se declaran operativas en EC2. El liveness sí respondió.
+
+El smoke test HTTPS sobre Nginx cubrió los 64 handlers en 40 archivos. Hay 25 rutas funcionales y 15 parciales en local. Los GET protegidos respondieron 401 sin sesión y las mutaciones respondieron 403 sin `Origin`. Se probaron también HTTP → HTTPS, rechazo de origen ajeno aunque se envíen cabeceras de proxy, y paso a la validación de registro con el origen permitido.
+
+| Ruta | Métodos | Acceso | Estado local | Evidencia y límite |
+| --- | --- | --- | --- | --- |
+| `/admin/overview` | GET | Administrador global | Parcial | Protección por rol comprobada; resumen revisado en código. |
+| `/admin/tenant-requests/:id/approve` | POST | Administrador global | Funcional | Aprobación y aprovisionamiento con SQL tenant; carrera y rechazo al usuario común cubiertos. |
+| `/admin/tenant-requests/:id/reject` | POST | Administrador global | Funcional | Rechazo, motivo y auditoría en integración PostgreSQL. |
+| `/admin/tenant-requests/:id` | GET | Administrador global | Parcial | Consulta, detalle e historial revisados; faltan casos de éxito dedicados. |
+| `/admin/tenant-requests` | GET | Administrador global | Parcial | Validación de filtros, paginación y guard revisados. |
+| `/admin/tenants/:id` | GET | Administrador global | Parcial | Detalle de tenant revisado; falta un caso HTTP autenticado dedicado. |
+| `/admin/tenants` | GET | Administrador global | Parcial | Paginación, búsqueda y rol revisados. |
+| `/admin/users/:id` | GET | Administrador global | Parcial | Detalle y selección de datos revisados; no expone hashes. |
+| `/admin/users` | GET | Administrador global | Funcional | Búsqueda autenticada comprobada sobre PostgreSQL. |
+| `/auth/forgot-password` | POST | Público, mismo origen | Parcial | Respuesta genérica y token en código y pruebas. Envío real de correo pendiente. |
+| `/auth/login` | POST | Público, mismo origen | Funcional | Inicio normal y de administrador, cookie segura y compatibilidad de contraseña comprobados. |
+| `/auth/logout` | POST | Mismo origen, sesión opcional | Funcional | Cierre y nuevo inicio en navegador. Revocación y errores cubiertos por pruebas. |
+| `/auth/me` | GET | Sesión | Funcional | Sesión real, perfil y membresías detrás de Nginx. |
+| `/auth/onboarding` | POST | Sesión | Funcional | Ambas opciones, propiedad del negocio e idempotencia con PostgreSQL. |
+| `/auth/register` | POST | Público, mismo origen | Funcional | Alta, duplicados, persistencia y cookie detrás de Nginx. Correo real pendiente. |
+| `/auth/resend-verification` | POST | Mismo origen, sesión o correo | Parcial | Validación y flujo revisados. Entrega a un proveedor real pendiente. |
+| `/auth/reset-password` | POST | Token, mismo origen | Funcional | Consumo único concurrente y revocación de sesiones comprobados en PostgreSQL. |
+| `/auth/revoke-all-sessions` | POST | Sesión | Funcional | Incremento de versión de sesión probado a nivel de ruta con Prisma simulado. |
+| `/auth/verify-email` | POST | Token, mismo origen | Funcional | Validación de token probado y nuevo control de origen comprobado por Nginx. |
+| `/health` | GET | Público | Funcional | Liveness 200 local y por Nginx en EC2. No comprueba PostgreSQL. |
+| `/ingredients/:id` | GET, PATCH, DELETE | Lectura por miembro; escritura dueño/admin | Parcial | Separación entre dos tenants comprobada; las ramas de edición y archivo se revisaron en código. |
+| `/ingredients` | GET, POST | Lectura por miembro; alta dueño/admin | Funcional | Alta transaccional con clave de idempotencia y listado con membresía real. |
+| `/purchases/:id/confirm` | POST | Dueño/admin del restaurante | Funcional | Confirmación e inmutabilidad validadas sobre PostgreSQL. |
+| `/purchases/:id` | GET, PATCH, DELETE | Lectura por miembro; escritura dueño/admin | Parcial | Rechazo de edición de confirmada probado; faltan casos HTTP de edición y borrado de borrador. |
+| `/purchases` | GET, POST | Lectura por miembro; alta dueño/admin | Funcional | Alta, encabezado y líneas probados. Paginación y estados revisados. |
+| `/recipes/:id/cost` | GET | Miembro del restaurante | Funcional | Costo desde compra confirmada validado por HTTP. Políticas y conversión cubiertas en pruebas. |
+| `/recipes/:id` | GET, PATCH, PUT, DELETE | Lectura por miembro; escritura dueño/admin | Parcial | Detalle, edición de metadatos, reemplazo transaccional y archivo revisados en código. |
+| `/recipes` | GET, POST | Lectura por miembro; alta dueño/admin | Funcional | Alta con ingredientes y unidades probada por Nginx. |
+| `/seller/catalog/:id` | GET, PATCH, DELETE | Lectura por miembro; escritura dueño/admin vendedor | Funcional | Detalle, edición, historial, archivo y aislamiento comprobados en PostgreSQL y navegador. |
+| `/seller/catalog/images/:id` | GET | Miembro vendedor | Funcional | Imagen WebP, autorización, tamaño y revocación al archivar comprobados. |
+| `/seller/catalog` | GET, POST | Lectura por miembro; alta dueño/admin vendedor | Funcional | Paginación, alta con fotos e aislamiento probados en integración y navegador. |
+| `/supplier-ingredients/:id` | GET, PATCH, DELETE | Lectura por miembro; escritura dueño/admin | Parcial | Edición de vínculo verificada en servicio. Ramas de detalle y DELETE revisadas. |
+| `/supplier-ingredients` | GET, POST | Lectura por miembro; alta dueño/admin | Funcional | Alta HTTP y vínculo global válido o inválido comprobados. |
+| `/suppliers/:id` | GET, PATCH, DELETE | Lectura por miembro; escritura dueño/admin | Parcial | Validación de edición de vínculo comprobada en servicio; detalle y archivo revisados. |
+| `/suppliers` | GET, POST | Lectura por miembro; alta dueño/admin | Funcional | Alta HTTP con idempotencia; validación de UUID de proveedor global en integración. |
+| `/tenant-requests` | POST, GET | Sesión, solicitudes propias | Funcional | Alta mediante formulario y API comprobada. GET filtra por usuario. |
+| `/tenants` | GET, POST | Sesión | Parcial | GET devuelve membresías. POST legado se mantiene en 410 por migración a la cola de solicitudes. |
+| `/tenants/switch` | POST | Sesión y membresía destino | Funcional | Dos restaurantes reales. Ahora el ID del cuerpo prevalece sobre la cabecera de selección anterior. |
+| `/units/:id` | GET, PATCH, DELETE | Lectura por miembro; escritura dueño/admin | Parcial | Validación y restricciones referenciales revisadas. Edición y borrado no se ejercitaron en HTTP con sesión. |
+| `/units` | GET, POST | Lectura por miembro; alta dueño/admin | Funcional | Alta HTTP verificada y consultas acotadas al esquema. |
+
+### Cambios y validación
+
+- **Origen.** El esquema ahora exige un origen HTTPS sin ruta, credenciales, query ni fragmento en producción. La comprobación de origen no se deriva de `Host` ni de `X-Forwarded-*`. El log de rechazo distingue ausencia y discrepancia de origen y registra comparaciones booleanas.
+- **Configuración.** El workflow de EC2 es manual y apunta al checkout que ejecuta PM2. El perfil nuevo limita el listener a loopback. La plantilla Nginx termina TLS, sobrescribe las cabeceras de transporte y preserva el `Origin` original. El límite del proxy cubre el máximo del formulario de fotos.
+- **Registro y sesión.** El alta de usuario y el token de verificación se escriben juntos. Se valida la configuración de sesión antes de persistir. Verificar correo aplica la misma regla de origen. La presencia de una cookie expirada deja de impedir que se abra el formulario de login.
+- **Compatibilidad.** Se corrigió la selección de tenant cuando la cabecera conserva el ID anterior y se validaron los UUID de la sustitución de ofertas en costeo. Las tarjetas de restaurante sin interfaz propia ya no enlazan a un 404.
+- **Base.** El adaptador pg reconoce la CA configurada para Prisma, verifica host y certificado y limita la espera de conexión. El pool descarta conexiones cuyo rollback falla. En la base local se aplicaron `0001`–`0009` y el diff con Prisma quedó vacío. Los tests verifican también los ledgers e integridad de `001`–`004` por tenant.
+- **Build y logs.** Sin credenciales configuradas en una copia de la versión anterior se reprodujeron diez eventos. Los diez tenían digest `NEXT_PRERENDER_INTERRUPTED` al acceder a datos de petición durante el prerender. El adaptador vuelve a entregar esas señales a Next. El build corregido de Next 16.4.6 obtuvo cero eventos. Los errores reales tienen ID, grupo, método y código seguro del conector. Se omiten los mensajes crudos, URLs sensibles y credenciales.
+- **Resultados.** ESLint, TypeScript, generación de Prisma y 119 pruebas pasaron. Con Chromium detrás de Nginx se verificaron registro, selección de espacio, CRUD de catálogo e inicio de sesión con cookie HTTPS. La prueba HTTP también levantó dos restaurantes, cambió de tenant, validó el aislamiento y calculó un costo real desde una compra confirmada. El servidor de producción se inspeccionó en modo lectura. La instalación y migración de la corrección en EC2 quedan para la ventana autorizada.
+
+### Archivos modificados
+
+<details>
+<summary>Inventario del cambio local</summary>
+
+- `.github/workflows/deploy.yml`
+- `README.md`
+- `deploy/nginx/ingredia.conf.example`
+- `docs/backend-audit.md`
+- `docs/ec2-production.md`
+- `ecosystem.config.cjs`
+- `package.json`
+- `scripts/production.mjs`
+- `src/app/(dashboard)/dashboard/page.tsx`
+- `src/app/(dashboard)/layout.tsx`
+- `src/app/api/v1/admin/overview/route.ts`
+- `src/app/api/v1/admin/tenant-requests/[id]/approve/route.ts`
+- `src/app/api/v1/admin/tenant-requests/[id]/reject/route.ts`
+- `src/app/api/v1/admin/tenant-requests/[id]/route.ts`
+- `src/app/api/v1/admin/tenant-requests/route.ts`
+- `src/app/api/v1/admin/tenants/[id]/route.ts`
+- `src/app/api/v1/admin/tenants/route.ts`
+- `src/app/api/v1/admin/users/[id]/route.ts`
+- `src/app/api/v1/admin/users/route.ts`
+- `src/app/api/v1/auth/forgot-password/route.ts`
+- `src/app/api/v1/auth/login/route.ts`
+- `src/app/api/v1/auth/logout/route.ts`
+- `src/app/api/v1/auth/me/route.ts`
+- `src/app/api/v1/auth/onboarding/route.ts`
+- `src/app/api/v1/auth/register/route.ts`
+- `src/app/api/v1/auth/resend-verification/route.ts`
+- `src/app/api/v1/auth/reset-password/route.ts`
+- `src/app/api/v1/auth/revoke-all-sessions/route.ts`
+- `src/app/api/v1/auth/verify-email/route.ts`
+- `src/app/api/v1/ingredients/[id]/route.ts`
+- `src/app/api/v1/ingredients/route.ts`
+- `src/app/api/v1/purchases/[id]/confirm/route.ts`
+- `src/app/api/v1/purchases/[id]/route.ts`
+- `src/app/api/v1/purchases/route.ts`
+- `src/app/api/v1/recipes/[id]/cost/route.ts`
+- `src/app/api/v1/recipes/[id]/route.ts`
+- `src/app/api/v1/recipes/route.ts`
+- `src/app/api/v1/seller/catalog/[id]/route.ts`
+- `src/app/api/v1/seller/catalog/images/[id]/route.ts`
+- `src/app/api/v1/seller/catalog/route.ts`
+- `src/app/api/v1/supplier-ingredients/[id]/route.ts`
+- `src/app/api/v1/supplier-ingredients/route.ts`
+- `src/app/api/v1/suppliers/[id]/route.ts`
+- `src/app/api/v1/suppliers/route.ts`
+- `src/app/api/v1/tenant-requests/route.ts`
+- `src/app/api/v1/tenants/route.ts`
+- `src/app/api/v1/tenants/switch/route.ts`
+- `src/app/api/v1/units/[id]/route.ts`
+- `src/app/api/v1/units/route.ts`
+- `src/lib/app-origin.mjs`
+- `src/proxy.ts`
+- `src/server/api/responses/json.ts`
+- `src/server/auth/auth-service.ts`
+- `src/server/auth/session.ts`
+- `src/server/config/env.ts`
+- `src/server/database/pg-connection.ts`
+- `src/server/database/tenant-pool.ts`
+- `src/server/database/tenant-provisioning.ts`
+- `src/server/security/client-ip.ts`
+- `src/server/security/rate-limit.ts`
+- `tests/security/auth-endpoints.test.ts`
+- `tests/security/ingredient-route.test.ts`
+- `tests/security/production-origin.test.ts`
+- `tests/unit/pg-connection.test.ts`
+- `tests/unit/proxy.test.ts`
+
+</details>
+
 ## Stabilization review — 26 November 2026
 
 ### Estado y correcciones

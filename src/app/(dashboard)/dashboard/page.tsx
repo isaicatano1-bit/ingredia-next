@@ -8,34 +8,30 @@ import { CreateTenantModal } from "@/features/auth/components/create-tenant-moda
 const MODULES = [
   {
     title: "Insumos e Ingredientes",
-    href: "/ingredients",
     icon: "🥕",
     description: "Catálogo maestro de ingredientes por restaurante con control estricto de idempotencia y unidades de medida.",
-    apiStatus: "API v1 Lista",
+    apiStatus: "Disponible por API",
     badgeColor: "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300",
   },
   {
     title: "Proveedores y Cotizaciones",
-    href: "/suppliers",
     icon: "🚚",
     description: "Gestión de proveedores, catálogo de insumos cotizados, factores de conversión y precios unitarios.",
-    apiStatus: "API v1 Lista",
+    apiStatus: "Disponible por API",
     badgeColor: "bg-blue-100 text-blue-800 dark:bg-blue-950/60 dark:text-blue-300",
   },
   {
     title: "Compras y Albaranes",
-    href: "/purchases",
     icon: "🧾",
     description: "Ciclo de vida de compras: creación de borradores, cálculo de importes y confirmación inmutable.",
-    apiStatus: "API v1 Lista",
+    apiStatus: "Disponible por API",
     badgeColor: "bg-purple-100 text-purple-800 dark:bg-purple-950/60 dark:text-purple-300",
   },
   {
     title: "Recetas y Escandallos",
-    href: "/recipes",
     icon: "📖",
     description: "Fichas técnicas culinarias, rendimiento por porciones/lotes y composición de ingredientes.",
-    apiStatus: "API v1 Lista",
+    apiStatus: "Disponible por API",
     badgeColor: "bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300",
   },
 ];
@@ -148,13 +144,9 @@ export default function DashboardPage() {
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {MODULES.map((module) => (
-            <Link
-              key={module.title}
-              href={module.href}
-              className="p-6 bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 rounded-2xl hover:border-zinc-300 dark:hover:border-zinc-700 hover:shadow-md transition-all group block focus:outline-hidden focus:ring-2 focus:ring-emerald-500"
-            >
+            <article key={module.title} className="rounded-2xl border border-zinc-200/80 bg-white p-6 dark:border-zinc-800 dark:bg-zinc-900">
               <div className="flex items-start justify-between mb-3">
-                <span className="text-2xl p-2.5 rounded-xl bg-zinc-50 dark:bg-zinc-800 group-hover:scale-110 transition-transform">
+                <span className="text-2xl p-2.5 rounded-xl bg-zinc-50 dark:bg-zinc-800">
                   {module.icon}
                 </span>
                 <span
@@ -169,11 +161,7 @@ export default function DashboardPage() {
               <p className="text-xs text-zinc-600 dark:text-zinc-400 leading-relaxed mb-4">
                 {module.description}
               </p>
-              <div className="pt-3 border-t border-zinc-100 dark:border-zinc-800 flex items-center justify-between text-xs font-semibold text-emerald-600 dark:text-emerald-400">
-                <span>Explorar módulo</span>
-                <span className="group-hover:translate-x-1 transition-transform">→</span>
-              </div>
-            </Link>
+            </article>
           ))}
         </div>
       </div>

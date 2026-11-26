@@ -266,7 +266,7 @@ describe("Authentication API Endpoints and Security", () => {
 
       const request = new Request("http://localhost:3000/api/v1/auth/verify-email", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", Origin: "http://localhost:3000" },
         body: JSON.stringify({ token: "0123456789abcdef0123456789abcdef" }),
       });
 
@@ -288,7 +288,7 @@ describe("Authentication API Endpoints and Security", () => {
 
       const request = new Request("http://localhost:3000/api/v1/auth/verify-email", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", Origin: "http://localhost:3000" },
         body: JSON.stringify({ token: "0123456789abcdef0123456789abcdef" }),
       });
 

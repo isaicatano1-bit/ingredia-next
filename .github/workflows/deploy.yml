@@ -1,26 +1,50 @@
-name: CI/CD Deploy to EC2 - Ingredia
+name: Deploy reviewed release to EC2
 
 on:
-  push:
-    branches:
-      - main
+  workflow_dispatch:
+
+concurrency:
+  group: ingredia-production
+  cancel-in-progress: false
 
 jobs:
   deploy:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-      - name: Deploy via SSH
+      - name: Validate deployment settings
+        env:
+          EC2_HOST_FINGERPRINT: ${{ secrets.EC2_HOST_FINGERPRINT }}
+          INGREDIA_PUBLIC_ORIGIN: ${{ vars.INGREDIA_PUBLIC_ORIGIN }}
+        run: |
+          test -n "$EC2_HOST_FINGERPRINT" || { echo 'EC2_HOST_FINGERPRINT is required.'; exit 1; }
+          test -n "$INGREDIA_PUBLIC_ORIGIN" || { echo 'INGREDIA_PUBLIC_ORIGIN is required.'; exit 1; }
+      - name: Deploy reviewed release via SSH
         uses: appleboy/ssh-action@v1.0.3
+        env:
+          INGREDIA_RELEASE_SHA: ${{ github.sha }}
+          INGREDIA_APP_DIR: ${{ vars.EC2_APP_DIR || '/home/ubuntu/ingredia-next' }}
+          INGREDIA_PUBLIC_ORIGIN: ${{ vars.INGREDIA_PUBLIC_ORIGIN }}
         with:
           host: ${{ secrets.EC2_HOST }}
           username: ${{ secrets.EC2_USER }}
           key: ${{ secrets.EC2_SSH_KEY }}
+          fingerprint: ${{ secrets.EC2_HOST_FINGERPRINT }}
+          envs: INGREDIA_RELEASE_SHA,INGREDIA_APP_DIR,INGREDIA_PUBLIC_ORIGIN
           script: |
-            cd /var/www/ingredia
-            git pull origin main
-            npm ci
+            set -eu
+            cd "$INGREDIA_APP_DIR"
+            test -z "$(git status --porcelain)"
+            git fetch origin main
+            test "$(git rev-parse origin/main)" = "$INGREDIA_RELEASE_SHA"
+            git merge --ff-only "$INGREDIA_RELEASE_SHA"
+            test "$(git rev-parse HEAD)" = "$INGREDIA_RELEASE_SHA"
+            npm ci --include=dev
+            npm run production:check -- "$INGREDIA_PUBLIC_ORIGIN"
+            npm run db:generate
+            npm run production:db:status
             npm run build
-            pm2 restart ingredia
+            pm2 startOrRestart ecosystem.config.cjs --only ingredia --update-env
+            curl --fail --silent --show-error --retry 10 --retry-connrefused --retry-delay 1 \
+              "$INGREDIA_PUBLIC_ORIGIN/api/v1/health"
+            test "$(ss -H -ltn 'sport = :3000' | awk '{print $4}')" = '127.0.0.1:3000'

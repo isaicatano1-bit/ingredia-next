@@ -30,6 +30,7 @@ export async function GET(request: Request): Promise<Response> {
       },
       tenants: memberships.map(({ role, tenant }) => ({ ...tenant, role })),
     });
+    response.headers.set("Cache-Control", "private, no-store");
 
     // Sliding session: refresh session token if approaching expiration
     const token = getCookie(request, SESSION_COOKIE);
@@ -47,6 +48,6 @@ export async function GET(request: Request): Promise<Response> {
 
     return response;
   } catch (error) {
-    return failure(error);
+    return failure(error, request);
   }
 }

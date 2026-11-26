@@ -21,16 +21,15 @@ describe("Next.js Proxy Route Protection", () => {
     expect(location).toContain("callbackUrl=%2Frecipes");
   });
 
-  it("redirects authenticated user accessing /login to /dashboard", () => {
+  it("lets the login page render with an expired or unverified cookie", () => {
     const request = new NextRequest("http://localhost:3000/login", {
       headers: {
-        cookie: "ingredia_session=valid-jwt-session-token",
+        cookie: "ingredia_session=unverified-token",
       },
     });
     const response = proxy(request);
-    expect(response.status).toBe(307);
-    const location = response.headers.get("location");
-    expect(location).toBe("http://localhost:3000/dashboard");
+    expect(response.status).toBe(200);
+    expect(response.headers.get("location")).toBeNull();
   });
 
   it("allows authenticated user to access /dashboard without redirect", () => {

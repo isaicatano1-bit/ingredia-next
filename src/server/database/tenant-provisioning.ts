@@ -5,6 +5,7 @@ import path from "node:path";
 import { Client } from "pg";
 import { env } from "@/server/config/env";
 import { assertTenantId, assertTenantSchema, schemaForTenantId } from "@/server/tenancy/tenant-context";
+import { pgConnectionString } from "./pg-connection";
 
 type Migration = { version: string; sql: string; checksum: string };
 
@@ -69,7 +70,7 @@ function adminConnectionString(): string {
   if (!connectionString) {
     throw new Error("TENANT_PROVISIONING_DATABASE_URL (or DIRECT_URL) is required for tenant migrations");
   }
-  return connectionString;
+  return pgConnectionString(connectionString);
 }
 
 /** Apply pending migrations to exactly the tenant identified by a validated internal UUID. */
@@ -77,7 +78,7 @@ export async function migrateTenantSchema(tenantIdInput: string): Promise<void> 
   const tenantId = assertTenantId(tenantIdInput);
   const schemaName = schemaForTenantId(tenantId);
   const quotedSchema = quoteTenantSchema(schemaName);
-  const client = new Client({ connectionString: adminConnectionString() });
+  const client = new Client({ connectionString: adminConnectionString(), connectionTimeoutMillis: 5000 });
   await client.connect();
   try {
     await client.query("BEGIN");
@@ -124,7 +125,7 @@ export async function provisionTenant(input: {
     .update(JSON.stringify({ tenantId, ownerUserId: input.ownerUserId, name }))
     .digest("hex");
   const quotedSchema = quoteTenantSchema(schemaName);
-  const client = new Client({ connectionString: adminConnectionString() });
+  const client = new Client({ connectionString: adminConnectionString(), connectionTimeoutMillis: 5000 });
   await client.connect();
   try {
     await client.query("BEGIN");

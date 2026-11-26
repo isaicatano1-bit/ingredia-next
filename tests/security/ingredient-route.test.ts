@@ -1,5 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { POST } from "../../src/app/api/v1/ingredients/route";
+
+vi.mock(import("@/server/config/env"), async (importOriginal) => {
+  const { env } = await importOriginal();
+  return { env: { ...env, APP_BASE_URL: "http://localhost" } };
+});
 
 describe("POST /api/v1/ingredients", () => {
   it("rejects unauthenticated writes before database access", async () => {

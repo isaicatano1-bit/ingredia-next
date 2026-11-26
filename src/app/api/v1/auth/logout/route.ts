@@ -16,5 +16,5 @@ export async function POST(request: Request): Promise<Response> {
       }
     }
     return new Response(null, { status: 204, headers: { "Set-Cookie": clearedSessionCookie() } });
-  } catch (error) { return failure(error); }
+  } catch (error) { return failure(error, request); }
 }

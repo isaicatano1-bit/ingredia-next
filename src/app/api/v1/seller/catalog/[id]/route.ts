@@ -26,7 +26,7 @@ export async function GET(request: Request, context: Context) {
     await requireSellerBusiness(user.id, supplierId);
     return success(await getProduct(id, supplierId));
   } catch (error) {
-    return failure(error);
+    return failure(error, request);
   }
 }
 
@@ -39,7 +39,7 @@ export async function PATCH(request: Request, context: Context) {
     await enforceRateLimit("seller.catalog.update", user.id, 40, 3600);
     return success(await updateProduct(id, supplierId, user.id, business.defaultCurrencyCode, await readCatalogUpload(request)));
   } catch (error) {
-    return failure(error);
+    return failure(error, request);
   }
 }
 
@@ -53,6 +53,6 @@ export async function DELETE(request: Request, context: Context) {
     await archiveProduct(id, supplierId);
     return new Response(null, { status: 204 });
   } catch (error) {
-    return failure(error);
+    return failure(error, request);
   }
 }

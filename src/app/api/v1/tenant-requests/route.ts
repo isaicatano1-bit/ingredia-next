@@ -16,7 +16,7 @@ export async function POST(request: Request): Promise<Response> {
     const parsed = tenantRequestSchema.safeParse(await request.json());
     if (!parsed.success) return Response.json({ error: { code: "VALIDATION_ERROR", message: "Invalid tenant request data." } }, { status: 400 });
     return success(await createTenantRequest(user.id, parsed.data), 201);
-  } catch (error) { return failure(error); }
+  } catch (error) { return failure(error, request); }
 }
 
 export async function GET(request: Request): Promise<Response> {
@@ -25,5 +25,5 @@ export async function GET(request: Request): Promise<Response> {
     const query = listSchema.safeParse(Object.fromEntries(new URL(request.url).searchParams));
     if (!query.success) return Response.json({ error: { code: "VALIDATION_ERROR", message: "Invalid pagination." } }, { status: 400 });
     return success(await listMyTenantRequests(user.id, query.data.page, query.data.limit));
-  } catch (error) { return failure(error); }
+  } catch (error) { return failure(error, request); }
 }

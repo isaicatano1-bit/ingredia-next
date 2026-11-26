@@ -27,6 +27,6 @@ export async function POST(request: Request): Promise<Response> {
     response.headers.append("Set-Cookie", clearedSessionCookie());
     return response;
   } catch (error) {
-    return failure(error);
+    return failure(error, request);
   }
 }

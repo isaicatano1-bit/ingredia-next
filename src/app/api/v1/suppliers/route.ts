@@ -14,7 +14,7 @@ export async function GET(request: Request): Promise<Response> {
     if (!parsed.success) return Response.json({error:{code:"VALIDATION_ERROR",message:"Invalid pagination or search parameters."}},{status:400});
     const {page,limit,search}=parsed.data; const result=await listSuppliers(tenant,limit,(page-1)*limit,search);
     return Response.json({data:result.items,meta:{page,limit,total:result.total}});
-  } catch(error) { return failure(error); }
+  } catch(error) { return failure(error, request); }
 }
 
 export async function POST(request: Request): Promise<Response> {
@@ -25,5 +25,5 @@ export async function POST(request: Request): Promise<Response> {
     const parsed=createSupplierSchema.safeParse(await request.json()); if(!parsed.success) return Response.json({error:{code:"VALIDATION_ERROR",message:"Invalid supplier data.",details:parsed.error.issues}},{status:400});
     const result=await createSupplier(tenant,parsed.data,key);
     return Response.json({data:result.supplier},{status:result.status,headers:result.replayed?{"Idempotency-Replayed":"true"}:{}});
-  } catch(error) { return failure(error); }
+  } catch(error) { return failure(error, request); }
 }

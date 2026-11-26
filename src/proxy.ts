@@ -1,6 +1,10 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 
+function redirect(path: string) {
+  return new NextResponse(null, { status: 307, headers: { Location: path } });
+}
+
 export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
@@ -9,11 +13,6 @@ export function proxy(request: NextRequest) {
     request.cookies.get("ingredia_session")?.value;
 
   const hasSession = Boolean(sessionToken);
-
-  const isAuthPage =
-    pathname.startsWith("/login") ||
-    pathname.startsWith("/register") ||
-    pathname.startsWith("/forgot-password");
 
   const isProtectedPage =
     pathname.startsWith("/dashboard") ||
@@ -27,14 +26,7 @@ export function proxy(request: NextRequest) {
 
   // Redirect unauthenticated users away from private application pages
   if (isProtectedPage && !hasSession) {
-    const loginUrl = new URL("/login", request.url);
-    loginUrl.searchParams.set("callbackUrl", pathname);
-    return NextResponse.redirect(loginUrl);
-  }
-
-  // Redirect authenticated users away from login/register
-  if (isAuthPage && hasSession) {
-    return NextResponse.redirect(new URL("/dashboard", request.url));
+    return redirect(`/login?${new URLSearchParams({ callbackUrl: pathname })}`);
   }
 
   return NextResponse.next();
@@ -50,8 +42,5 @@ export const config = {
     "/suppliers/:path*",
     "/purchases/:path*",
     "/recipes/:path*",
-    "/login",
-    "/register",
-    "/forgot-password",
   ],
 };

@@ -11,7 +11,10 @@
     "test:watch": "vitest",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate deploy",
-    "db:seed": "node prisma/seed.mjs"
+    "db:seed": "node prisma/seed.mjs",
+    "production:check": "node scripts/production.mjs check",
+    "production:db:status": "node scripts/production.mjs status",
+    "production:db:migrate": "node scripts/production.mjs deploy"
   },
   "dependencies": {
     "@next/env": "16.4.2",

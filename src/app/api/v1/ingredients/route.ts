@@ -16,7 +16,7 @@ export async function GET(request: Request): Promise<Response> {
     const { page, limit, search } = parsed.data;
     const result = await listIngredients(tenant, { limit, offset: (page - 1) * limit, search });
     return Response.json({ data: result.items, meta: { page, limit, total: result.total } });
-  } catch (error) { return failure(error); }
+  } catch (error) { return failure(error, request); }
 }
 
 export async function POST(request: Request): Promise<Response> {
@@ -30,5 +30,5 @@ export async function POST(request: Request): Promise<Response> {
     if (!parsed.success) return Response.json({ error: { code: "VALIDATION_ERROR", message: "Invalid ingredient data.", details: parsed.error.issues } }, { status: 400 });
     const result = await createIngredient(tenant, parsed.data, key);
     return Response.json({ data: result.ingredient }, { status: result.status, headers: result.replayed ? { "Idempotency-Replayed": "true" } : {} });
-  } catch (error) { return failure(error); }
+  } catch (error) { return failure(error, request); }
 }

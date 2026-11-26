@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { Pool } from "pg";
 import { env } from "@/server/config/env";
 import { AppError } from "@/server/api/errors/app-error";
+import { pgConnectionString } from "@/server/database/pg-connection";
 
 let pool: Pool | undefined;
 
@@ -12,7 +13,7 @@ export async function enforceRateLimit(scope: string, identity: string, limit: n
     if (env.NODE_ENV === "production") throw new AppError("Rate limiting is unavailable.", 503, "RATE_LIMIT_UNAVAILABLE");
     return;
   }
-  pool ??= new Pool({ connectionString: env.DATABASE_URL, max: 3 });
+  pool ??= new Pool({ connectionString: pgConnectionString(env.DATABASE_URL), max: 3, connectionTimeoutMillis: 5000 });
   const bucketKey = createHash("sha256").update(`${scope}:${identity}`).digest("hex");
   const result = await pool.query<{ hits: number; retry_after: number }>(
     `INSERT INTO public.rate_limit_buckets (bucket_key, window_started_at, hits)

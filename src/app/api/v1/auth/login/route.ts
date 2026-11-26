@@ -28,9 +28,9 @@ export async function POST(request: Request): Promise<Response> {
 
     return Response.json(
       { data: { user: { id: user.id, email: user.email, emailVerifiedAt: user.emailVerifiedAt, createdAt: user.createdAt } } },
-      { headers: { "Set-Cookie": sessionCookie(token) } },
+      { headers: { "Set-Cookie": sessionCookie(token), "Cache-Control": "no-store" } },
     );
   } catch (error) {
-    return failure(error);
+    return failure(error, request);
   }
 }

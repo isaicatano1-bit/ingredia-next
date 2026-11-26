@@ -10,9 +10,9 @@ export async function POST(request: Request): Promise<Response> {
     assertSameOrigin(request);
     const parsed = schema.safeParse(await request.json());
     if (!parsed.success) return Response.json({ error: { code: "VALIDATION_ERROR", message: "Invalid tenant selection." } }, { status: 400 });
-    const url = new URL(request.url);
-    url.searchParams.set("tenantId", parsed.data.tenantId);
-    const selected = await resolveTenant(new Request(url, { headers: request.headers }));
+    const headers = new Headers(request.headers);
+    headers.set("x-tenant-id", parsed.data.tenantId);
+    const selected = await resolveTenant(new Request(request.url, { headers }));
     return success({ tenant: { id: selected.tenant.tenantId, name: selected.tenant.name, role: selected.tenant.role } });
-  } catch (error) { return failure(error); }
+  } catch (error) { return failure(error, request); }
 }

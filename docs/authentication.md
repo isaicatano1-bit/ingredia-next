@@ -79,7 +79,7 @@ Ingredia supports two levels of session revocation:
 - **File:** `src/proxy.ts` (Next.js 16 file convention replacing deprecated `middleware.ts`).
 - **Behavior:**
   - Unauthenticated requests to `/dashboard`, `/dashboard/*`, `/ingredients/*`, `/suppliers/*`, `/purchases/*`, `/recipes/*` are redirected to `/login?callbackUrl=...` before any page rendering occurs.
-  - Authenticated requests visiting `/login`, `/register`, or `/forgot-password` are redirected to `/dashboard`.
+  - The login and signup screens use the server-validated session to select the workspace. An expired cookie does not redirect visitors away from the login page.
   - Backend API route authentication remains strictly mandatory and independent of proxy routing.
 
 ---
@@ -97,3 +97,5 @@ Ingredia supports two levels of session revocation:
 `users.global_role` is independent of restaurant `MembershipRole` and `SupplierRole`. Every admin API handler authenticates the existing HTTP-only session and reads the current global role from PostgreSQL on each request. A request payload, tenant membership, supplier membership, or browser storage value cannot grant platform privileges. See [`admin.md`](admin.md) for the operator-only first-admin bootstrap process.
 
 Reset uses a conditional write for the unused, unexpired token in the same transaction that increments the user session version. PostgreSQL integration tests verify that concurrent use of the same token changes the password once. Production mail requires a configured Resend transport. Password reset and verification URLs appear in the console only for nonproduction environments.
+
+Production mutations require the configured public HTTPS origin. Proxy headers are useful for deployment diagnostics and have no role in authorizing the origin. Nginx overwrites the client-IP header when the private upstream listener explicitly trusts it. [EC2 production runbook](ec2-production.md)

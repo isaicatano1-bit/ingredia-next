@@ -14,7 +14,7 @@ async function readId(context: Context): Promise<string> {
 
 export async function GET(request: Request, context: Context): Promise<Response> {
   try { const { tenant } = await resolveTenant(request); return success(await getIngredient(tenant, await readId(context))); }
-  catch (error) { return failure(error); }
+  catch (error) { return failure(error, request); }
 }
 
 export async function PATCH(request: Request, context: Context): Promise<Response> {
@@ -25,7 +25,7 @@ export async function PATCH(request: Request, context: Context): Promise<Respons
     const parsed = patchIngredientSchema.safeParse(await request.json());
     if (!parsed.success) return Response.json({ error: { code: "VALIDATION_ERROR", message: "Invalid ingredient data.", details: parsed.error.issues } }, { status: 400 });
     return success(await updateIngredient(tenant, id, parsed.data));
-  } catch (error) { return failure(error); }
+  } catch (error) { return failure(error, request); }
 }
 
 export async function DELETE(request: Request, context: Context): Promise<Response> {
@@ -34,5 +34,5 @@ export async function DELETE(request: Request, context: Context): Promise<Respon
     const { tenant } = await resolveTenant(request, ["OWNER", "ADMIN"]);
     await archiveIngredient(tenant, await readId(context));
     return new Response(null, { status: 204 });
-  } catch (error) { return failure(error); }
+  } catch (error) { return failure(error, request); }
 }

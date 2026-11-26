@@ -8,10 +8,6 @@ import { TenantSelector } from "@/features/auth/components/tenant-selector";
 
 const NAV_ITEMS = [
   { href: "/dashboard", label: "Resumen", icon: "📊" },
-  { href: "/ingredients", label: "Insumos", icon: "🥕" },
-  { href: "/suppliers", label: "Proveedores", icon: "🚚" },
-  { href: "/purchases", label: "Compras", icon: "🧾" },
-  { href: "/recipes", label: "Recetas", icon: "📖" },
 ];
 
 export default function DashboardLayout({ children }: { children: ReactNode }) {

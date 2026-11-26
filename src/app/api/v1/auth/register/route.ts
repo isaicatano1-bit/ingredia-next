@@ -1,7 +1,7 @@
 import { registerSchema } from "@/server/auth/schemas/auth";
 import { failure } from "@/server/api/responses/json";
 import { register } from "@/server/auth/auth-service";
-import { issueSession, sessionCookie, assertSameOrigin } from "@/server/auth/session";
+import { issueSession, sessionCookie, assertSameOrigin, assertSessionConfiguration } from "@/server/auth/session";
 import { enforceRateLimit } from "@/server/security/rate-limit";
 import { getClientIp } from "@/server/security/client-ip";
 
@@ -18,6 +18,7 @@ export async function POST(request: Request): Promise<Response> {
     }
 
     const clientIp = getClientIp(request);
+    assertSessionConfiguration();
     // Protect against automated mass account creation by IP
     await enforceRateLimit("register.ip", clientIp, 5, 3600);
     // Protect against single-email spam
@@ -29,9 +30,9 @@ export async function POST(request: Request): Promise<Response> {
 
     return Response.json(
       { data: { user: { id: user.id, email: user.email, emailVerifiedAt: user.emailVerifiedAt, createdAt: user.createdAt } } },
-      { status: 201, headers: { "Set-Cookie": sessionCookie(token) } },
+      { status: 201, headers: { "Set-Cookie": sessionCookie(token), "Cache-Control": "no-store" } },
     );
   } catch (error) {
-    return failure(error);
+    return failure(error, request);
   }
 }

@@ -26,6 +26,6 @@ export async function POST(request: Request): Promise<Response> {
 
     return success(result);
   } catch (error) {
-    return failure(error);
+    return failure(error, request);
   }
 }

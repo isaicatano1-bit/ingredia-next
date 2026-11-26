@@ -4,7 +4,7 @@ import { prisma } from "@/server/database/prisma";
 import { AppError } from "@/server/api/errors/app-error";
 import { hashPassword, verifyPassword } from "@/server/security/password";
 import { emailService } from "@/server/email/email-service";
-import { env } from "@/server/config/env";
+import { configuredAppOrigin } from "./session";
 import type {
   LoginInput,
   RegisterInput,
@@ -12,14 +12,22 @@ import type {
 } from "@/server/auth/schemas/auth";
 
 function resolveAppBaseUrl(overrideUrl?: string): string {
-  if (env.APP_BASE_URL) return env.APP_BASE_URL.replace(/\/$/, "");
+  const origin = configuredAppOrigin();
+  if (origin) return origin.origin;
   if (overrideUrl) return overrideUrl.replace(/\/$/, "");
   return "http://localhost:3000";
+}
+
+function emailDeliveryFailed(action: "register" | "reset" | "verify") {
+  console.error(JSON.stringify({ event: "email.delivery_failed", action }));
 }
 
 export async function register(credentials: RegisterInput, appBaseUrlInput?: string) {
   const passwordHash = await hashPassword(credentials.password);
   const appBaseUrl = resolveAppBaseUrl(appBaseUrlInput);
+  const rawToken = randomBytes(32).toString("hex");
+  const tokenHash = createHash("sha256").update(rawToken).digest("hex");
+  const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
 
   try {
     const user = await prisma.user.create({
@@ -28,6 +36,7 @@ export async function register(credentials: RegisterInput, appBaseUrlInput?: str
         passwordHash,
         sessionVersion: 1,
         emailVerifiedAt: null,
+        emailVerificationTokens: { create: { tokenHash, expiresAt } },
       },
       select: {
         id: true,
@@ -38,24 +47,8 @@ export async function register(credentials: RegisterInput, appBaseUrlInput?: str
       },
     });
 
-    // Generate single-use verification token (24h)
-    const rawToken = randomBytes(32).toString("hex");
-    const tokenHash = createHash("sha256").update(rawToken).digest("hex");
-    const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
-
-    await prisma.emailVerificationToken.create({
-      data: {
-        userId: user.id,
-        tokenHash,
-        expiresAt,
-      },
-    });
-
-    // Send verification email asynchronously
     const verifyUrl = `${appBaseUrl}/verify-email?token=${rawToken}`;
-    void emailService.sendVerificationEmail({ to: user.email, verifyUrl }).catch((err) => {
-      console.error("[EMAIL] Failed to send verification email during register:", err);
-    });
+    void emailService.sendVerificationEmail({ to: user.email, verifyUrl }).catch(() => emailDeliveryFailed("register"));
 
     return user;
   } catch (error) {
@@ -125,9 +118,7 @@ export async function requestPasswordReset(email: string, appBaseUrlInput?: stri
     });
 
     const resetUrl = `${appBaseUrl}/reset-password?token=${rawToken}`;
-    void emailService.sendPasswordResetEmail({ to: user.email, resetUrl }).catch((err) => {
-      console.error("[EMAIL] Failed to send password reset email:", err);
-    });
+    void emailService.sendPasswordResetEmail({ to: user.email, resetUrl }).catch(() => emailDeliveryFailed("reset"));
   }
 
   // Always return generic response to prevent account enumeration
@@ -261,9 +252,7 @@ export async function resendVerificationEmail(
   });
 
   const verifyUrl = `${appBaseUrl}/verify-email?token=${rawToken}`;
-  void emailService.sendVerificationEmail({ to: user.email, verifyUrl }).catch((err) => {
-    console.error("[EMAIL] Failed to resend verification email:", err);
-  });
+  void emailService.sendVerificationEmail({ to: user.email, verifyUrl }).catch(() => emailDeliveryFailed("verify"));
 
   return {
     message: "If your account is not yet verified, a verification link has been sent.",

@@ -4,18 +4,31 @@ import { randomUUID } from "node:crypto";
 import { env } from "@/server/config/env";
 import { AppError } from "@/server/api/errors/app-error";
 import { prisma } from "@/server/database/prisma";
+import { parseAppOrigin } from "@/lib/app-origin.mjs";
 
 export const SESSION_COOKIE = env.NODE_ENV === "production" ? "__Host-ingredia_session" : "ingredia_session";
 export const SESSION_SECONDS = 60 * 60;
 const issuer = "ingredia";
 const audience = "ingredia-api";
 
-function key(): Uint8Array {
-  if (!env.JWT_SECRET || env.JWT_SECRET.length < 32) throw new Error("JWT_SECRET must contain at least 32 characters");
-  if (env.NODE_ENV === "production") {
-    if (!env.APP_BASE_URL) throw new Error("APP_BASE_URL is required in production");
-    if (new URL(env.APP_BASE_URL).protocol !== "https:") throw new Error("APP_BASE_URL must use HTTPS in production");
+export function configuredAppOrigin(): URL | null {
+  const production = env.NODE_ENV === "production";
+  const origin = parseAppOrigin(env.APP_BASE_URL, production);
+  if (!origin && (production || env.APP_BASE_URL !== undefined)) {
+    throw new AppError("The application origin is misconfigured.", 503, "SECURITY_CONFIGURATION_ERROR");
   }
+  return origin;
+}
+
+export function assertSessionConfiguration(): void {
+  configuredAppOrigin();
+  if (!env.JWT_SECRET || env.JWT_SECRET.length < 32) {
+    throw new AppError("Session configuration is unavailable.", 503, "SECURITY_CONFIGURATION_ERROR");
+  }
+}
+
+function key(): Uint8Array {
+  assertSessionConfiguration();
   return new TextEncoder().encode(env.JWT_SECRET);
 }
 
@@ -72,15 +85,18 @@ export function clearedSessionCookie(production = env.NODE_ENV === "production")
 }
 
 export function assertSameOrigin(request: Request): void {
-  if (env.NODE_ENV === "production" && !env.APP_BASE_URL) {
-    throw new AppError("The application origin is not configured.", 503, "SECURITY_CONFIGURATION_ERROR");
-  }
-  if (env.NODE_ENV === "production" && env.APP_BASE_URL && new URL(env.APP_BASE_URL).protocol !== "https:") {
-    throw new AppError("The application origin must use HTTPS.", 503, "SECURITY_CONFIGURATION_ERROR");
-  }
+  const expected = configuredAppOrigin() ?? new URL(request.url);
   const origin = request.headers.get("origin");
-  const expectedOrigin = env.APP_BASE_URL ? new URL(env.APP_BASE_URL).origin : new URL(request.url).origin;
-  if (!origin || origin !== expectedOrigin) {
+  if (origin !== expected.origin) {
+    if (env.NODE_ENV === "production") {
+      console.warn(JSON.stringify({
+        event: "api.origin_rejected",
+        reason: origin ? "origin_mismatch" : "origin_missing",
+        hostMatches: request.headers.get("host") === expected.host,
+        forwardedHostMatches: request.headers.get("x-forwarded-host") === expected.host,
+        forwardedProtoMatches: request.headers.get("x-forwarded-proto") === expected.protocol.slice(0, -1),
+      }));
+    }
     throw new AppError("Request origin is not allowed.", 403, "CSRF_REJECTED");
   }
 }

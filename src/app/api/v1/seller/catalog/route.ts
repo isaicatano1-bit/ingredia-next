@@ -27,7 +27,7 @@ export async function GET(request: Request): Promise<Response> {
 
     return success(await listProducts(supplierId, page));
   } catch (error) {
-    return failure(error);
+    return failure(error, request);
   }
 }
 
@@ -41,6 +41,6 @@ export async function POST(request: Request): Promise<Response> {
     const upload = await readCatalogUpload(request);
     return success(await createProduct(supplierId, business.defaultCurrencyCode, upload), 201);
   } catch (error) {
-    return failure(error);
+    return failure(error, request);
   }
 }

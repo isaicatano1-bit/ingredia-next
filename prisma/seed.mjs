@@ -63,6 +63,10 @@ async function seedAdmin() {
 }
 
 seedAdmin().catch((error) => {
-  console.error(error.message);
+  if (error instanceof Prisma.PrismaClientKnownRequestError && ["P2021", "P2022"].includes(error.code)) {
+    console.error("El esquema de la base de datos está incompleto. Verifica que se hayan aplicado 0007_global_admin y las migraciones globales pendientes antes de ejecutar el seed.");
+  } else {
+    console.error(error.message);
+  }
   process.exitCode = 1;
 });

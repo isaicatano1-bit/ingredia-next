@@ -14,7 +14,7 @@ export async function GET(request:Request):Promise<Response>{
     if(!parsed.success)return Response.json({error:{code:"VALIDATION_ERROR",message:"Invalid unit query."}},{status:400});
     const {page,limit,type}=parsed.data;const result=await listUnits(tenant,limit,(page-1)*limit,type);
     return Response.json({data:result.items,meta:{page,limit,total:result.total}});
-  }catch(error){return failure(error);}
+  }catch(error){return failure(error, request);}
 }
 
 export async function POST(request:Request):Promise<Response>{
@@ -24,5 +24,5 @@ export async function POST(request:Request):Promise<Response>{
     const parsed=createUnitSchema.safeParse(await request.json());
     if(!parsed.success)return Response.json({error:{code:"VALIDATION_ERROR",message:"Invalid unit data.",details:parsed.error.issues}},{status:400});
     return Response.json({data:await createUnit(tenant,parsed.data)},{status:201});
-  }catch(error){return failure(error);}
+  }catch(error){return failure(error, request);}
 }

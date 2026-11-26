@@ -54,6 +54,6 @@ export async function POST(request: Request): Promise<Response> {
 
     return success({ accountType: choice.accountType });
   } catch (error) {
-    return failure(error);
+    return failure(error, request);
   }
 }

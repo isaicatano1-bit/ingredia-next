@@ -1,31 +1,10 @@
 import "server-only";
+import { isIP } from "node:net";
+import { env } from "@/server/config/env";
 
-const IPV4_REGEX = /^(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)$/;
-const IPV6_REGEX = /^(?:[a-fA-F0-9]{1,4}:){7}[a-fA-F0-9]{1,4}$|^::1$|^::$/;
-
-/**
- * Safely extracts and validates the client IP from request headers.
- * Does not trust arbitrary injected headers if they do not match valid IP patterns.
- */
+// Enable only on a private listener behind a proxy that overwrites X-Real-IP.
 export function getClientIp(request: Request): string {
-  const forwardedFor = request.headers.get("x-forwarded-for");
-  if (forwardedFor) {
-    // Leftmost address is the original client IP in standard reverse proxies
-    const firstIp = forwardedFor.split(",")[0]?.trim();
-    if (firstIp && (IPV4_REGEX.test(firstIp) || IPV6_REGEX.test(firstIp))) {
-      return firstIp;
-    }
-  }
-
-  const realIp = request.headers.get("x-real-ip")?.trim();
-  if (realIp && (IPV4_REGEX.test(realIp) || IPV6_REGEX.test(realIp))) {
-    return realIp;
-  }
-
-  const cfConnectingIp = request.headers.get("cf-connecting-ip")?.trim();
-  if (cfConnectingIp && (IPV4_REGEX.test(cfConnectingIp) || IPV6_REGEX.test(cfConnectingIp))) {
-    return cfConnectingIp;
-  }
-
-  return "127.0.0.1";
+  if (env.TRUST_PROXY_IP_HEADER !== "1") return "127.0.0.1";
+  const realIp = request.headers.get("x-real-ip")?.trim() ?? "";
+  return isIP(realIp) ? realIp : "127.0.0.1";
 }

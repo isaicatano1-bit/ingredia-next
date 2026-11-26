@@ -61,6 +61,10 @@ La aplicación estará disponible en [http://localhost:3000](http://localhost:30
 
 ---
 
+## Producción en AWS EC2
+
+Para actualizar EC2, configura HTTPS en Nginx y usa el perfil PM2 de la copia activa del repositorio. Establece `APP_BASE_URL` con el origen público exacto y verifica el estado de las migraciones antes de reiniciar. Consulta [el procedimiento de EC2](docs/ec2-production.md) para las variables, la CA de RDS, la plantilla del proxy, los comandos seguros y la verificación de registro. El [inventario de API](docs/backend-audit.md#auditoría-de-api-y-producción-en-ec2) registra la cobertura local y los bloqueos actuales de producción.
+
 ## 3. Flujo de Trabajo y Comandos Habituales
 
 | Comando | Descripción |

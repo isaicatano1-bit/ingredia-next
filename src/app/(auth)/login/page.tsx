@@ -8,7 +8,7 @@ import { ApiError } from "@/lib/api-client";
 
 export default function LoginPage() {
   const router = useRouter();
-  const { login, isAuthenticated, isLoading: authLoading } = useAuth();
+  const { login, user, isLoading: authLoading } = useAuth();
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -16,10 +16,10 @@ export default function LoginPage() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!authLoading && isAuthenticated) {
-      router.replace("/dashboard");
+    if (!authLoading && user) {
+      router.replace(user.globalRole === "PLATFORM_ADMIN" ? "/admin" : "/dashboard");
     }
-  }, [authLoading, isAuthenticated, router]);
+  }, [authLoading, user, router]);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -37,8 +37,10 @@ export default function LoginPage() {
 
     setIsSubmitting(true);
     try {
-      await login({ email: trimmedEmail, password });
-      router.push("/dashboard");
+      const loggedInUser = await login({ email: trimmedEmail, password });
+      if (!loggedInUser) {
+        setErrorMessage("No se pudo cargar tu sesión. Intenta de nuevo.");
+      }
     } catch (err) {
       if (err instanceof ApiError) {
         if (err.code === "INVALID_CREDENTIALS" || err.status === 401) {
@@ -131,7 +133,7 @@ export default function LoginPage() {
 
         <button
           type="submit"
-          disabled={isSubmitting}
+          disabled={authLoading || isSubmitting}
           className="w-full flex items-center justify-center gap-2 mt-2 py-2.5 px-4 text-sm font-semibold text-white bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 disabled:opacity-60 disabled:cursor-not-allowed rounded-xl shadow-xs transition-colors cursor-pointer"
         >
           {isSubmitting ? (

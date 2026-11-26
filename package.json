@@ -10,9 +10,11 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "db:generate": "prisma generate",
-    "db:migrate": "prisma migrate deploy"
+    "db:migrate": "prisma migrate deploy",
+    "db:seed": "node prisma/seed.mjs"
   },
   "dependencies": {
+    "@next/env": "16.4.2",
     "@prisma/client": "^6.19.3",
     "bcryptjs": "3.0.3",
     "jose": "^6.2.13",

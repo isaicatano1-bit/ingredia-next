@@ -101,7 +101,7 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
                   </Link>
                 );
               })}
-              {user?.globalRole === "PLATFORM_ADMIN" && <Link href="/admin" className="rounded-lg px-3 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-50 dark:text-emerald-300 dark:hover:bg-emerald-950/40">Admin</Link>}
+              {user?.globalRole === "PLATFORM_ADMIN" && <Link href="/admin" className="rounded-lg px-3 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-50 dark:text-emerald-300 dark:hover:bg-emerald-950/40">Administración</Link>}
             </nav>
 
             {/* Right: User Profile & Logout */}
@@ -168,6 +168,11 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
                 </Link>
               );
             })}
+            {user?.globalRole === "PLATFORM_ADMIN" && (
+              <Link href="/admin" className="block rounded-xl px-3 py-2 text-sm font-semibold text-emerald-700 hover:bg-emerald-50 dark:text-emerald-300 dark:hover:bg-emerald-950/40">
+                Administración
+              </Link>
+            )}
           </div>
         )}
       </header>

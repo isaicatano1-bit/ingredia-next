@@ -1,2 +1,5 @@
-import { AdminPage } from "@/features/admin/admin-console";
-export default function Page() { return <AdminPage section="overview"/>; }
+import { AdminOverview } from "@/features/admin/admin-overview";
+
+export default function Page() {
+  return <AdminOverview />;
+}

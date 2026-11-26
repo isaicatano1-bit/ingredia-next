@@ -70,6 +70,7 @@ La aplicación estará disponible en [http://localhost:3000](http://localhost:30
 | `npm test` | Ejecuta las pruebas unitarias y de integración con Vitest. |
 | `npm run db:generate` | Regenera el cliente `@prisma/client` tras cambios en `prisma/schema.prisma`. |
 | `npm run db:migrate` | Aplica migraciones globales pendientes al esquema `public`. |
+| `npm run db:seed` | Crea el administrador de plataforma con la contraseña de `ADMIN_SEED_PASSWORD`. |
 
 ### Ejecución de Pruebas de Integración con Base de Datos
 Para ejecutar las pruebas completas de integración de aprovisionamiento de tenants y aislamiento PostgreSQL:

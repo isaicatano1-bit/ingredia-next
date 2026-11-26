@@ -28,11 +28,11 @@ export type AuthContextValue = {
   isLoading: boolean;
   isAuthenticated: boolean;
   isEmailVerified: boolean;
-  login: (credentials: Credentials) => Promise<void>;
+  login: (credentials: Credentials) => Promise<SessionUser | null>;
   register: (credentials: Credentials) => Promise<void>;
   logout: () => Promise<void>;
   selectTenant: (tenantId: string) => Promise<void>;
-  refreshUser: () => Promise<void>;
+  refreshUser: () => Promise<SessionUser | null>;
   resendVerification: (email?: string) => Promise<{ message: string; alreadyVerified?: boolean }>;
   revokeAllSessions: () => Promise<void>;
 };
@@ -73,6 +73,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setUser(data.user);
       setTenants(data.tenants);
       setActiveTenant(resolveActiveTenant(data.tenants));
+      return data.user;
     } catch {
       setUser(null);
       setTenants([]);
@@ -80,6 +81,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (typeof window !== "undefined") {
         localStorage.removeItem(TENANT_STORAGE_KEY);
       }
+      return null;
     }
   }, [resolveActiveTenant]);
 
@@ -117,7 +119,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setActiveTenant(null);
       try {
         await apiLogin(credentials);
-        await refreshUser();
+        return await refreshUser();
       } finally {
         setIsLoading(false);
       }

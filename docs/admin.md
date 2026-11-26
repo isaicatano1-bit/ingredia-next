@@ -4,7 +4,19 @@ Ingredia platform administration uses the existing user accounts and HTTP-only s
 
 ## First administrator bootstrap
 
-There is no public admin registration or role assignment endpoint. After applying migration `0007_global_admin`, an authorized database operator must use a trusted database console against the intended environment, verify the target account email and identity, then execute the following transaction with a unique email. The audit row records the bootstrap actor as the newly bootstrapped account because no platform administrator exists yet.
+After generating the Prisma client and applying migration `0007_global_admin`, use the seed to create a platform administrator. Configure `ADMIN_SEED_PASSWORD` in the environment or in the untracked `.env.local` file, then run:
+
+```bash
+npm run db:seed
+```
+
+The seed loads the same environment files as Next.js and uses `DATABASE_URL`. It defaults to `admin@ingredia.example` for local testing. Set `ADMIN_SEED_EMAIL` to a mailbox you control for a persistent environment. The password must have at least 12 characters and fit in 72 UTF-8 bytes. The seed saves a bcrypt hash, marks the email as verified, and writes an audit event in the same transaction. Rerunning the seed with the same credentials is safe. The seed rejects a collision with an account that has a different role or password.
+
+Sign in at `/login` to open the admin overview at `/admin`.
+
+### Promoting an existing account
+
+An authorized database operator can use the following transaction in a trusted database console after verifying the target account email and identity. The audit row records the promoted account as the bootstrap actor.
 
 ```sql
 BEGIN;

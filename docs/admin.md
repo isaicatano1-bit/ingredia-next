@@ -4,7 +4,7 @@ Ingredia platform administration uses the existing user accounts and HTTP-only s
 
 ## First administrator bootstrap
 
-After generating the Prisma client and applying migration `0007_global_admin`, use the seed to create a platform administrator. Configure `ADMIN_SEED_PASSWORD` in the environment or in the untracked `.env.local` file, then run:
+After generating the Prisma client and running `npm run db:migrate` for the current global schema, use the seed to create a platform administrator. Configure `ADMIN_SEED_PASSWORD` in the environment or in the untracked `.env.local` file, then run:
 
 ```bash
 npm run db:seed

@@ -4,40 +4,7 @@ Ingredia uses Prisma 6.19.3 for shared relational data in PostgreSQL `public`. R
 
 ## Entities and relationships
 
-```mermaid
-erDiagram
-  User ||--o{ Membership : has
-  User ||--o{ TenantProvisioningRequest : retries
-  Tenant ||--o{ Membership : contains
-  Tenant ||--o{ IdempotencyRecord : scopes
-  Tenant ||--o| TenantProvisioningRequest : created_by
-  User ||--o{ SupplierMembership : "belongs to (supplier)"
-  User ||--o{ TenantCreationRequest : "requests"
-  User ||--o{ AdminAuditEvent : "reviews"
-  Tenant ||--o| TenantCreationRequest : "created by"
-  SupplierProfile ||--o{ SupplierMembership : "staffed by"
-  SupplierProfile ||--o{ SupplierCatalogItem : "publishes"
-  SupplierProfile ||--o{ SupplierRestaurantRelationship : "contracts"
-  Tenant ||--o{ SupplierRestaurantRelationship : "partners with"
-  SupplierCatalogItem ||--|| SupplierPrice : "has price"
-  SupplierCatalogItem ||--o{ SupplierPriceHistory : "price log"
-  SupplierCatalogItem ||--o| SupplierAvailability : "stock status"
-  Unit ||--o{ Ingredient : purchase_unit
-  Unit ||--o{ Recipe : yield_unit
-  Unit ||--o{ RecipeIngredient : quantity_unit
-  Unit ||--o{ PurchaseLine : purchase_unit
-  Supplier ||--o{ SupplierIngredient : offers
-  Ingredient ||--o{ SupplierIngredient : supplied_as
-  Recipe ||--o{ RecipeIngredient : contains
-  Ingredient ||--o{ RecipeIngredient : used_in
-  Supplier ||--o{ Purchase : receives
-  Purchase ||--o{ PurchaseLine : records
-  Ingredient ||--o{ PurchaseLine : purchased_as
-  Recipe ||--o{ MenuItem : offered_as
-  Recipe ||--o{ PriceProposal : priced_by
-```
-
-`User`, `Tenant`, `Membership`, and `IdempotencyRecord` are shared tables. Every entity from `Unit` onward is created inside the tenant schema. No business foreign key crosses tenant schemas.
+The [stabilization audit](#stabilization-audit) shows the current global, tenant and cross-schema relationships.
 
 Migration `0007_global_admin` adds `users.global_role` (`USER` by default, `PLATFORM_ADMIN` only by operator bootstrap), `tenant_creation_requests`, and `admin_audit_events`. Requests have a partial unique constraint allowing at most one `PENDING` or `PROVISIONING` request per applicant. `PROVISIONING` is a recoverable state; retries use the request UUID as the stable tenant ID.
 
@@ -49,7 +16,7 @@ Set `DATABASE_URL` and `DIRECT_URL`, generate the client with `npm run db:genera
 
 `0003_rate_limits` creates the shared PostgreSQL rate limit bucket table (`public.rate_limit_buckets`).
 
-`0004_revoked_sessions` creates the token blacklist table for immediate session revocation (`public.revoked_sessions`).
+`0004_revoked_sessions` creates the revoked-session table `public.revoked_sessions`. Migration `0005_auth_security` adds password reset, email verification and session versioning. Migration `0006_supplier_module` adds the global supplier catalog, and `0007_global_admin` adds the global role and approval workflow. Migration `0008_seller_onboarding` adds the account choice and catalog photos and backfills account types for existing businesses and applicants. Migration `0009_catalog_lookup` adds the seller catalog listing index.
 
 Deletion policy: deleting a user removes membership rows and their tenant provisioning request records; deleting a tenant removes memberships but is restricted while idempotency or tenant provisioning records refer to it. Business schema deletion is a separate privileged retention operation and is never triggered by deleting a tenant row. Supplier, ingredient, and recipe rows have `archived_at`; menu items can be unpublished or archived. Unit, purchase, and financial history references use `RESTRICT`, preserving historical records. Membership roles are enforced by a PostgreSQL enum.
 
@@ -87,21 +54,21 @@ Migration `0006_supplier_module` adds the full supplier platform structure to `p
 
 Migration `0005_auth_security` extends the global `public` schema with security primitives:
 - **`users` table extensions:**
-  - `email_verified_at TIMESTAMPTZ NULL`: Marks email confirmation timestamp. Backfilled automatically to `NOW()` for all existing accounts during migration to avoid blocking pre-existing users.
+  - `email_verified_at TIMESTAMPTZ NULL`: Marks email confirmation timestamp. Backfilled to each existing account’s `created_at` during migration to avoid blocking pre-existing users.
   - `password_changed_at TIMESTAMPTZ NULL`: Records last password modification.
   - `session_version INTEGER NOT NULL DEFAULT 1`: Monotonically incremented to invalidate all active JWTs for a user immediately ($O(1)$ global revocation) without waiting for natural token expiration.
 - **`password_reset_tokens` table:**
-  - `token_hash VARCHAR(64) PRIMARY KEY`: SHA-256 hash of the cryptographically random token (raw tokens are never persisted).
+  - `id UUID PRIMARY KEY` and `token_hash TEXT UNIQUE` for the SHA-256 hash of the token.
   - `user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE`.
   - `expires_at TIMESTAMPTZ NOT NULL`: Enforces 1-hour validity window.
   - `used_at TIMESTAMPTZ NULL`: Enforces single-use semantics.
-  - Index `idx_password_reset_tokens_user` on `user_id`.
+  - Index `password_reset_tokens_user_id_idx` on `user_id`.
 - **`email_verification_tokens` table:**
-  - `token_hash VARCHAR(64) PRIMARY KEY`: SHA-256 hash of the token.
+  - `id UUID PRIMARY KEY` and `token_hash TEXT UNIQUE` for the SHA-256 hash of the token.
   - `user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE`.
   - `expires_at TIMESTAMPTZ NOT NULL`: Enforces 24-hour validity window.
   - `used_at TIMESTAMPTZ NULL`: Enforces single-use semantics.
-  - Index `idx_email_verification_tokens_user` on `user_id`.
+  - Index `email_verification_tokens_user_id_idx` on `user_id`.
 
 ## Multitenant connection pooling and isolation (`withTenantClient`)
 
@@ -118,7 +85,7 @@ The runtime tenant data adapter (`src/server/database/tenant-pool.ts`) provides 
 
 Purchases start as `DRAFT`. A purchase is created atomically with one or more lines and requires an idempotency key. Only drafts can be edited or deleted. `POST /api/v1/purchases/{id}/confirm` confirms a non-empty draft; the database then records `finalized_at` and rejects later changes to its header or lines. Cancellation remains represented by the existing `CANCELLED` status but is not currently exposed as an endpoint. Purchases snapshot their currency and each line's actual unit price. `line_total` is a stored generated value rounded to four decimal places from quantity × unit price. Purchase and line history is restricted from deletion; supplier quoted prices remain separate and are never used to rewrite historical purchases. Currency codes are uppercase ISO-style three-letter codes, but the schema does not perform FX conversion. Store quantities and unit prices at four decimal places, menu/proposed sale prices at two; the application must apply the tenant currency's rounding policy consistently.
 
-Initial preferred-cost policy: within a currency, the latest confirmed purchase line for an ingredient is eligible only when its purchase unit exactly matches `ingredients.purchase_unit_id`. A supplier quote, draft, or cancelled purchase never affects cost. No preferred-cost or recipe-cost endpoint is published yet: if unit conversion or currency conversion would be required, costing must return a domain validation error until explicit conversion/FX rules are configured. Conversion between same measurement types (for example kg and g) still needs a canonical factor; matching `MASS`/`VOLUME`/`COUNT` alone is not enough to calculate a cost. `OTHER` has no automatic conversion.
+The recipe cost API supports either current tenant-local supplier quotes or the latest confirmed purchase. It normalizes supported compatible units, preserves each price’s currency and returns a domain error or an incomplete breakdown when an ingredient cannot be costed. Draft and cancelled purchases never contribute to the confirmed-price policy. See [recipe costing](recipe-costing.md) for the selection rules.
 
 Cost per recipe batch is the sum of ingredient cost converted to the recipe line's compatible unit, using historical purchase prices under an explicit costing policy. Cost per yield is batch cost divided by positive `yield_quantity`; portion cost requires a yield unit representing the intended serving. The database cannot validate physical unit compatibility or choose FIFO/weighted-average/latest-purchase costing, so those rules belong in the domain service. `target_margin` is a fraction from 0 inclusive to 1 exclusive; for a margin target `m`, the unrounded proposal is `estimated_cost / (1 - m)`, then rounded to the tenant currency's minor unit. A proposal is historical; approving one does not automatically update any menu item. An authorized application action must explicitly update a linked menu item's current sale price.
 

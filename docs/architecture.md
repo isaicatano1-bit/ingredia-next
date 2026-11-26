@@ -6,7 +6,7 @@ Ingredia es un monolito modular con Next.js App Router, TypeScript, Route Handle
 
 Antes de organizar las capas, `src/app/page.tsx` y `src/app/layout.tsx` eran la página y el layout de inicio de Next.js. No existen componentes cliente, formularios, hooks ni pantallas de negocio. `src/features` contenía DTOs de ingredientes y esquemas Zod usados directamente por los Route Handlers y por servicios de autenticación. `src/server` contiene sesiones, autorización, configuración, acceso a datos y servicios/repositorios/mappers de dominio. No se encontraron imports desde componentes cliente porque no hay componentes cliente.
 
-Los Route Handlers existentes cubren autenticación (`register`, `login`, `logout`, `me`), tenants y cambio de tenant, salud, unidades, ingredientes, proveedores, relación proveedor-insumo, recetas y compras (incluida confirmación). Los detalles de operaciones, permisos y contratos siguen definidos en los handlers y documentación de API existentes. La página raíz no está conectada a estos endpoints. Por lo tanto, hay backend de esos dominios, pero todavía no una interfaz de negocio integrada.
+Los Route Handlers existentes cubren autenticación (`register`, `login`, `logout`, `me`), tenants y cambio de tenant, salud, unidades, ingredientes, proveedores, relación proveedor-insumo, recetas y compras (incluida confirmación). Los detalles de operaciones, permisos y contratos siguen definidos en los handlers y documentación de API existentes. Las vistas de autenticación, administración global y vendedores usan sus propias APIs. El panel de restaurantes se centra en membresías y solicitudes. Varias operaciones de restaurante todavía se consumen por API.
 
 ## Estructura objetivo y responsabilidades
 

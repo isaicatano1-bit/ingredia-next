@@ -244,7 +244,7 @@ describe("Authentication API Endpoints and Security", () => {
       // Verify token was marked as used
       expect(fakePrisma.passwordResetToken.update).toHaveBeenCalledWith(
         expect.objectContaining({
-          where: { id: "token-id-1" },
+          where: { id: "token-id-1", usedAt: null, expiresAt: { gt: expect.any(Date) } },
           data: expect.objectContaining({
             usedAt: expect.any(Date),
           }),

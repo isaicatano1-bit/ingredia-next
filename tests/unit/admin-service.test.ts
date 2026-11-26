@@ -33,14 +33,14 @@ describe("tenant request decisions", () => {
   it("provisions exactly the request tenant and records approval", async () => {
     const result = await decideTenantRequest("admin", pending.id, "approve");
     expect(mocks.provisionTenant).toHaveBeenCalledWith({ tenantId: pending.id, name: "Cafe Uno", ownerUserId: "applicant", idempotencyKey: `tenant-request:${pending.id}` });
-    expect(mocks.update).toHaveBeenCalledWith(expect.objectContaining({ where: { id: pending.id }, data: expect.objectContaining({ status: "APPROVED", tenantId: pending.id }) }));
+    expect(mocks.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: { id: pending.id, status: "PROVISIONING" }, data: expect.objectContaining({ status: "APPROVED", tenantId: pending.id }) }));
     expect(mocks.auditCreate).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ action: "TENANT_REQUEST_APPROVED" }) }));
     expect("tenant" in result ? result.tenant.id : undefined).toBe(pending.id);
   });
   it("leaves a failed provisioning attempt unapproved so it can be retried", async () => {
     mocks.provisionTenant.mockRejectedValue(new Error("provisioning unavailable"));
     await expect(decideTenantRequest("admin", pending.id, "approve")).rejects.toThrow("provisioning unavailable");
-    expect(mocks.update).not.toHaveBeenCalled();
+    expect(mocks.auditCreate).not.toHaveBeenCalled();
   });
   it("rejects only pending requests", async () => {
     mocks.updateMany.mockResolvedValue({ count: 0 });

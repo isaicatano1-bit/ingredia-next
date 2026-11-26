@@ -18,3 +18,5 @@ In `src/server/database/tenant-pool.ts`:
 - Schema names are strictly validated against `/^tenant_[a-f0-9]{32}$/` and must match `schemaForTenantId(tenant.tenantId)`.
 - Isolation is achieved via `SET LOCAL search_path TO "${schema}", public` wrapped inside a `BEGIN ... COMMIT / ROLLBACK` block.
 - Because `SET LOCAL` is used, the search path is automatically reset to the connection default when the transaction finishes. No pooled connection can leak a tenant's search path to a subsequent query.
+
+Catalog selection writes use the same tenant transaction to validate the global supplier and item. Application archival preserves cross-schema UUIDs for historical records. Database operators must check those UUIDs before hard-deleting global catalog rows or profiles. The global administration role remains separate from the supplier and restaurant membership checks.

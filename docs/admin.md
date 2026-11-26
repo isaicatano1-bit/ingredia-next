@@ -85,3 +85,5 @@ There is no tenant suspension field or safe deactivation behavior in the current
 Migration `0007_global_admin` is additive and targets only `public`. It adds `User.globalRole`, `TenantCreationRequest`, `TenantRequestStatus`, and `AdminAuditEvent`. No tenant migration is needed. Run `npm run db:generate` and deploy the reviewed global migration with `npm run db:migrate` in the target environment. Do not run that migration against production as part of code review.
 
 Audit events record approval, rejection, and bootstrap without submitted payloads or secrets. The audit table has no user-facing edit/delete API.
+
+Approval finalizes only a request still in `PROVISIONING`. This conditional transition and the audit insert are atomic. An overlapping request gets a conflict after the first decision commits. The provisioning idempotency key still identifies the same restaurant across retries.

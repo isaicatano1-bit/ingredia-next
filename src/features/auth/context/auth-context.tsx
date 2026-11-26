@@ -29,7 +29,7 @@ export type AuthContextValue = {
   isAuthenticated: boolean;
   isEmailVerified: boolean;
   login: (credentials: Credentials) => Promise<SessionUser | null>;
-  register: (credentials: Credentials) => Promise<void>;
+  register: (credentials: Credentials) => Promise<SessionUser | null>;
   logout: () => Promise<void>;
   selectTenant: (tenantId: string) => Promise<void>;
   refreshUser: () => Promise<SessionUser | null>;
@@ -136,7 +136,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setActiveTenant(null);
       try {
         await apiRegister(credentials);
-        await refreshUser();
+        return await refreshUser();
       } finally {
         setIsLoading(false);
       }

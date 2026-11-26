@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { resetPassword } from "@/features/auth/services/auth-api";
 import { ApiError } from "@/lib/api-client";
+import { isNewPasswordValid, newPasswordHint, passwordByteLength } from "@/lib/password-policy.mjs";
 
 function ResetPasswordForm() {
   const router = useRouter();
@@ -40,14 +41,11 @@ function ResetPasswordForm() {
     e.preventDefault();
     setErrorMessage(null);
 
-    if (password.length < 12) {
-      setErrorMessage("La contraseña debe tener al menos 12 caracteres.");
+    if (!isNewPasswordValid(password)) {
+      setErrorMessage(newPasswordHint);
       return;
     }
-    if (new TextEncoder().encode(password).byteLength > 72) {
-      setErrorMessage("La contraseña no debe superar los 72 bytes.");
-      return;
-    }
+
     if (password !== confirmPassword) {
       setErrorMessage("Las contraseñas no coinciden.");
       return;
@@ -75,7 +73,7 @@ function ResetPasswordForm() {
     }
   };
 
-  const isPasswordLongEnough = password.length >= 12;
+  const isPasswordValid = isNewPasswordValid(password);
   const doPasswordsMatch = password.length > 0 && password === confirmPassword;
 
   return (
@@ -130,12 +128,12 @@ function ResetPasswordForm() {
               </label>
               <span
                 className={`text-[11px] font-medium transition-colors ${
-                  isPasswordLongEnough
+                  isPasswordValid
                     ? "text-emerald-600 dark:text-emerald-400"
                     : "text-zinc-500"
                 }`}
               >
-                {password.length}/12 caracteres mínimos
+                {passwordByteLength(password)}/72 bytes
               </span>
             </div>
             <input
@@ -143,7 +141,6 @@ function ResetPasswordForm() {
               type="password"
               autoComplete="new-password"
               required
-              minLength={12}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               disabled={isSubmitting}
@@ -187,7 +184,7 @@ function ResetPasswordForm() {
 
           <button
             type="submit"
-            disabled={isSubmitting || !isPasswordLongEnough || !doPasswordsMatch}
+            disabled={isSubmitting || !isPasswordValid || !doPasswordsMatch}
             className="w-full flex items-center justify-center gap-2 mt-2 py-2.5 px-4 text-sm font-semibold text-white bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 disabled:opacity-60 disabled:cursor-not-allowed rounded-xl shadow-xs transition-colors cursor-pointer"
           >
             {isSubmitting ? (

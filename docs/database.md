@@ -131,3 +131,117 @@ See [purchasing API and lifecycle](./purchasing.md) for supplier offers, purchas
 Run `npm run db:generate`, `npm run lint`, and `npm test` for local validation. Database integration tests are opt-in and require a disposable local database whose name ends in `_test`, global migrations already applied, and both `INGREDIA_TEST_DATABASE_URL` and `INGREDIA_ALLOW_DB_TESTS=1`. The suite creates and removes only its generated `tenant_<32 hex>` schemas. It covers provisioning/retry including concurrent retries, schema separation, migration re-application, foreign keys, purchase price history, and idempotency uniqueness.
 
 Pool sizing must account for all application instances and Supabase limits. The runtime adapter uses one process pool and transaction-local search path; tune its connection limit before scaling.
+
+## Stabilization audit
+
+The reviewed SQL creates 19 domain tables in `public` and ten domain tables in each restaurant schema. Each database also has Prisma migration bookkeeping, and each restaurant has its own `_tenant_migrations` ledger. The schemas share the PostgreSQL database and its transaction engine. A restaurant's UUID and stored schema name determine the namespace. [Backend stabilization results](backend-audit.md#stabilization-review--26-november-2026)
+
+### Entity relationships in public
+
+```mermaid
+erDiagram
+    USERS ||--o{ MEMBERSHIPS : holds
+    TENANTS ||--o{ MEMBERSHIPS : has
+    USERS ||--o{ TENANT_CREATION_REQUESTS : submits
+    USERS |o--o{ TENANT_CREATION_REQUESTS : reviews
+    TENANTS |o--o| TENANT_CREATION_REQUESTS : originates_from
+    USERS ||--o{ TENANT_PROVISIONING_REQUESTS : owns
+    TENANTS ||--o| TENANT_PROVISIONING_REQUESTS : provisioned_by
+    TENANTS ||--o{ IDEMPOTENCY_RECORDS : scopes
+    USERS ||--o{ ADMIN_AUDIT_EVENTS : acts
+    USERS ||--o{ REVOKED_SESSIONS : revokes
+    USERS ||--o{ PASSWORD_RESET_TOKENS : requests
+    USERS ||--o{ EMAIL_VERIFICATION_TOKENS : requests
+    USERS ||--o{ SUPPLIER_MEMBERSHIPS : holds
+    SUPPLIER_PROFILES ||--o{ SUPPLIER_MEMBERSHIPS : has
+    SUPPLIER_PROFILES ||--o{ SUPPLIER_CATALOG_ITEMS : publishes
+    SUPPLIER_CATALOG_ITEMS ||--o{ SUPPLIER_CATALOG_IMAGES : has
+    SUPPLIER_CATALOG_ITEMS ||--o| SUPPLIER_PRICES : current_price
+    SUPPLIER_CATALOG_ITEMS ||--o{ SUPPLIER_PRICE_HISTORY : prior_prices
+    USERS |o--o{ SUPPLIER_PRICE_HISTORY : changes
+    SUPPLIER_CATALOG_ITEMS ||--o| SUPPLIER_AVAILABILITIES : stock_state
+    SUPPLIER_PROFILES ||--o{ SUPPLIER_RESTAURANT_RELATIONSHIPS : has
+    TENANTS ||--o{ SUPPLIER_RESTAURANT_RELATIONSHIPS : has
+    RATE_LIMIT_BUCKETS {
+        string bucket_key PK
+        timestamp window_started_at
+        int hits
+    }
+```
+
+The admin audit target is an application-level association through `target_type` and `target_id`. The actor has a foreign key. Session IDs and hashed tokens store security metadata. `global_role` controls platform access, and `account_type` selects the initial workspace. Membership junctions enforce uniqueness for a user and business pair. A partial unique index limits each applicant to one open tenant request. Catalog SKU is unique per supplier, and image position is unique per item. Positions 0–2 enforce a maximum of three images, and each binary value is limited to 2 MiB.
+
+### Entity relationships in each tenant_<uuid>
+
+```mermaid
+erDiagram
+    UNITS ||--o{ INGREDIENTS : purchase_unit
+    SUPPLIERS ||--o{ SUPPLIER_INGREDIENTS : quotes
+    INGREDIENTS ||--o{ SUPPLIER_INGREDIENTS : quoted
+    UNITS ||--o{ SUPPLIER_INGREDIENTS : quote_unit
+    UNITS ||--o{ RECIPES : yield_unit
+    RECIPES ||--o{ RECIPE_INGREDIENTS : contains
+    INGREDIENTS ||--o{ RECIPE_INGREDIENTS : used_in
+    UNITS ||--o{ RECIPE_INGREDIENTS : quantity_unit
+    SUPPLIERS ||--o{ PURCHASES : supplies
+    PURCHASES ||--o{ PURCHASE_LINES : contains
+    INGREDIENTS ||--o{ PURCHASE_LINES : purchased
+    UNITS ||--o{ PURCHASE_LINES : quantity_unit
+    RECIPES ||--o{ MENU_ITEMS : serves_as
+    RECIPES ||--o{ PRICE_PROPOSALS : priced_by
+    TENANT_MIGRATION_LEDGER {
+        string version PK
+        string checksum
+        timestamp applied_at
+    }
+```
+
+The `_tenant_migrations` ledger has no domain foreign keys. Quote identity combines supplier and ingredient, so a restaurant currently keeps one quote per supplier and ingredient. Local FKs preserve unit, ingredient, purchase and recipe history. Business rows such as ingredients, recipes, suppliers and menu items can be archived. Purchase lines belong to a purchase and preserve quantity, unit and unit price. Finalized purchase and line triggers enforce immutability. Line totals are generated with four decimal places.
+
+### Links across schema boundaries
+
+```mermaid
+flowchart LR
+    subgraph Global["public"]
+        T["tenants"]
+        SP["supplier_profiles"]
+        SCI["supplier_catalog_items"]
+    end
+    subgraph Restaurant["tenant_<uuid>"]
+        S["suppliers"]
+        SI["supplier_ingredients"]
+        L["_tenant_migrations"]
+    end
+    T -->|"1 tenant : 1 managed schema"| L
+    S -. "0..1 profile per local supplier" .-> SP
+    SI -. "0..1 item per local quote" .-> SCI
+```
+
+Each global profile or item can be referenced by many tenant-local rows. The write transaction checks that the profile and item are active, the item belongs to the selected profile, and quote and ingredient dimensions match the catalog item. The supplier association can change after dependent quote links are removed. Archived product IDs remain resolvable as historical references and cannot receive new links. Privileged imports and hard deletes require an explicit reconciliation of these UUIDs. There is no cross-schema foreign key to enforce integrity for SQL that bypasses the application.
+
+### Support matrix
+
+| Capability | Database support | Application status |
+| --- | --- | --- |
+| Users, roles, sessions and account recovery | Complete for current flow | Seed, login, duplicate email and single-use reset exercised |
+| Admin requests, tenant provisioning and audit | Complete for current flow | Approve/reject authorization, concurrency and audit verified on PostgreSQL |
+| Restaurant membership, units and ingredients | Complete for current flow | API and schema isolation; restaurant dashboard exposes workspace and requests |
+| Local suppliers, offers and seller item links | Complete for current link contract | Write API validates ownership and dimension; manual UUID entry via API |
+| Purchases, confirmed price history and recipe costing | Complete for current flow | Local pricing, immutable confirmed lines, decimal conversion and costing API |
+| Menu items, sale prices and proposals | Partial for complete publication workflow | Tables and FKs exist; approval, publication and revision UI and API remain pending |
+| Seller business and catalog | Complete for current flow | Onboarding, product CRUD with archival, private photos, current price and retained price history |
+| Seller availability and commercial relationships | Partial | Tables and constraints exist; seller inventory updates and relationship lifecycle are pending |
+| Restaurant discovery and cross-seller price comparison | Partial | Catalog, prices and links exist; search, authorized read and normalized per-unit comparison are pending |
+| Shared order and receipt workflow, FX conversion | Unsupported | Existing confirmed purchases cover local history; shared orders and FX would need an explicit business design |
+
+### Precision, performance and migrations
+
+Monetary and quantity values use PostgreSQL `NUMERIC` or Prisma Decimal. Seller and costing APIs serialize decimals as strings. Tenant menu prices and proposals use two decimals for sale prices and four for cost. The database validates three-letter currency code format. Costing converts compatible units and rejects mixed currencies for a single total. Live global offer selection and FX are future decisions. Historical purchase prices use the purchase date and deterministic tie-breaking. An archived ingredient stays visible in recipe costing so a recipe total cannot silently omit a line.
+
+New global migration `0009_catalog_lookup` adds the supplier, archive and sort-key index used for catalog paging. Prisma mappings point to the existing SQL names for foreign keys, indexes and unique keys. The applied schemas from `0001` to `0009` produced an empty Prisma schema diff. Prisma diff does not validate PostgreSQL checks, partial indexes or triggers, which are covered separately by SQL inspection and integration tests. Tenant versions `001`–`004` still apply in order. Existing tenant tests replay the migration ledger, upgrade a legacy schema and verify a separate tenant remains untouched.
+
+Tenant queries use a PostgreSQL pool capped at ten connections per application process, with transaction-local schema selection. Rate limiting and provisioning use separate pools. Prisma uses its own connection configuration. The catalog listing now has a supporting index, while global substring searches, offset pagination and the row-by-row detail reads in purchases and recipes still need workload measurements before further indexing or batching. Production pool sizing depends on replica count and the deployment's connection limit.
+
+### Future relationships
+
+Use the existing catalog and relationship tables for supplier discovery and marketplace visibility. A future purchase-line SKU or offer snapshot can retain the item identity observed at purchase time without replacing the current ingredient and price history. Extend `price_proposals` with a menu-item and decision relationship only once the publication workflow is defined. Shared orders and delivery records depend on an agreed commercial process. No new entity was added for these future workflows.

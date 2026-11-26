@@ -18,6 +18,8 @@ export function proxy(request: NextRequest) {
   const isProtectedPage =
     pathname.startsWith("/dashboard") ||
     pathname.startsWith("/admin") ||
+    pathname === "/bienvenida" ||
+    pathname.startsWith("/vendedor") ||
     pathname.startsWith("/ingredients") ||
     pathname.startsWith("/suppliers") ||
     pathname.startsWith("/purchases") ||
@@ -42,6 +44,8 @@ export const config = {
   matcher: [
     "/dashboard/:path*",
     "/admin/:path*",
+    "/bienvenida",
+    "/vendedor/:path*",
     "/ingredients/:path*",
     "/suppliers/:path*",
     "/purchases/:path*",

@@ -24,6 +24,14 @@ enum GlobalRole {
   @@schema("public")
 }
 
+enum AccountType {
+  SELLER
+  RESTAURANT_OWNER
+
+  @@map("account_type")
+  @@schema("public")
+}
+
 enum TenantRequestStatus {
   PENDING
   PROVISIONING
@@ -41,6 +49,7 @@ model User {
   passwordChangedAt       DateTime?                   @map("password_changed_at") @db.Timestamptz(6)
   sessionVersion          Int                         @default(1) @map("session_version")
   globalRole              GlobalRole                  @default(USER) @map("global_role")
+  accountType             AccountType?                @map("account_type")
   memberships             Membership[]
   provisioningRequests    TenantProvisioningRequest[]
   revokedSessions         RevokedSession[]
@@ -89,16 +98,16 @@ model TenantCreationRequest {
   rejectionReason   String?             @map("rejection_reason")
   reviewedByUserId  String?             @map("reviewed_by_user_id") @db.Uuid
   reviewedAt        DateTime?           @map("reviewed_at") @db.Timestamptz(6)
-  tenantId          String?             @unique @map("tenant_id") @db.Uuid
+  tenantId          String?             @unique(map: "tenant_creation_requests_tenant_key") @map("tenant_id") @db.Uuid
   provisioningError String?             @map("provisioning_error")
   createdAt         DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt         DateTime            @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
-  applicant         User                @relation("TenantRequestApplicant", fields: [applicantUserId], references: [id], onDelete: Restrict)
-  reviewer          User?               @relation("TenantRequestReviewer", fields: [reviewedByUserId], references: [id], onDelete: SetNull)
-  tenant            Tenant?             @relation(fields: [tenantId], references: [id], onDelete: SetNull)
+  applicant         User                @relation("TenantRequestApplicant", fields: [applicantUserId], references: [id], onDelete: Restrict, map: "tenant_creation_requests_applicant_fkey")
+  reviewer          User?               @relation("TenantRequestReviewer", fields: [reviewedByUserId], references: [id], onDelete: SetNull, map: "tenant_creation_requests_reviewer_fkey")
+  tenant            Tenant?             @relation(fields: [tenantId], references: [id], onDelete: SetNull, map: "tenant_creation_requests_tenant_fkey")
 
-  @@index([status, createdAt])
-  @@index([applicantUserId, createdAt])
+  @@index([status, createdAt], map: "tenant_creation_requests_status_created_idx")
+  @@index([applicantUserId, createdAt], map: "tenant_creation_requests_applicant_created_idx")
   @@map("tenant_creation_requests")
   @@schema("public")
 }
@@ -111,10 +120,10 @@ model AdminAuditEvent {
   targetId    String   @map("target_id") @db.Uuid
   metadata    Json     @default("{}")
   createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  actor       User     @relation(fields: [actorUserId], references: [id], onDelete: Restrict)
+  actor       User     @relation(fields: [actorUserId], references: [id], onDelete: Restrict, map: "admin_audit_events_actor_fkey")
 
-  @@index([createdAt])
-  @@index([targetType, targetId])
+  @@index([createdAt], map: "admin_audit_events_created_idx")
+  @@index([targetType, targetId], map: "admin_audit_events_target_idx")
   @@map("admin_audit_events")
   @@schema("public")
 }
@@ -232,6 +241,7 @@ enum SupplierRole {
   ADMIN
   STAFF
 
+  @@map("supplier_role")
   @@schema("public")
 }
 
@@ -241,6 +251,7 @@ enum SupplierAvailabilityStatus {
   OUT_OF_STOCK
   DISCONTINUED
 
+  @@map("supplier_availability_status")
   @@schema("public")
 }
 
@@ -250,6 +261,7 @@ enum SupplierRelationshipStatus {
   REJECTED
   BLOCKED
 
+  @@map("supplier_relationship_status")
   @@schema("public")
 }
 
@@ -259,6 +271,7 @@ enum MeasurementType {
   COUNT
   OTHER
 
+  @@map("measurement_type")
   @@schema("public")
 }
 
@@ -298,11 +311,11 @@ model SupplierMembership {
   supplierProfileId String          @map("supplier_profile_id") @db.Uuid
   role              SupplierRole    @default(OWNER)
   createdAt         DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
-  user              User            @relation(fields: [userId], references: [id], onDelete: Cascade)
-  supplierProfile   SupplierProfile @relation(fields: [supplierProfileId], references: [id], onDelete: Cascade)
+  user              User            @relation(fields: [userId], references: [id], onDelete: Cascade, map: "supplier_memberships_user_fkey")
+  supplierProfile   SupplierProfile @relation(fields: [supplierProfileId], references: [id], onDelete: Cascade, map: "supplier_memberships_profile_fkey")
 
-  @@unique([userId, supplierProfileId])
-  @@index([supplierProfileId])
+  @@unique([userId, supplierProfileId], map: "supplier_memberships_user_profile_key")
+  @@index([supplierProfileId], map: "supplier_memberships_profile_idx")
   @@map("supplier_memberships")
   @@schema("public")
 }
@@ -324,16 +337,30 @@ model SupplierCatalogItem {
   archivedAt        DateTime?              @map("archived_at") @db.Timestamptz(6)
   createdAt         DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt         DateTime               @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
-  supplierProfile   SupplierProfile        @relation(fields: [supplierProfileId], references: [id], onDelete: Cascade)
+  supplierProfile   SupplierProfile        @relation(fields: [supplierProfileId], references: [id], onDelete: Cascade, map: "supplier_catalog_items_profile_fkey")
   currentPrice      SupplierPrice?
   priceHistory      SupplierPriceHistory[]
   availability      SupplierAvailability?
+  images            SupplierCatalogImage[]
 
-  @@unique([supplierProfileId, sku])
-  @@index([supplierProfileId])
+  @@unique([supplierProfileId, sku], map: "supplier_catalog_items_sku_key")
+  @@index([supplierProfileId], map: "supplier_catalog_items_profile_idx")
+  @@index([supplierProfileId, archivedAt, createdAt(sort: Desc), id(sort: Desc)], map: "supplier_catalog_items_listing_idx")
   @@index([name])
   @@index([measurementType])
   @@map("supplier_catalog_items")
+  @@schema("public")
+}
+
+model SupplierCatalogImage {
+  id            String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  catalogItemId String              @map("catalog_item_id") @db.Uuid
+  position      Int                 @db.SmallInt
+  data          Bytes
+  catalogItem   SupplierCatalogItem @relation(fields: [catalogItemId], references: [id], onDelete: Cascade)
+
+  @@unique([catalogItemId, position])
+  @@map("supplier_catalog_images")
   @@schema("public")
 }
 
@@ -342,7 +369,7 @@ model SupplierCatalogItem {
 /// and this record is updated, keeping O(1) current-price lookups.
 model SupplierPrice {
   id                   String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  catalogItemId        String              @unique @map("catalog_item_id") @db.Uuid
+  catalogItemId        String              @unique(map: "supplier_prices_item_key") @map("catalog_item_id") @db.Uuid
   unitPrice            Decimal             @map("unit_price") @db.Decimal(14, 4)
   currencyCode         String              @map("currency_code") @db.VarChar(3)
   packageUnit          String              @map("package_unit")
@@ -352,9 +379,9 @@ model SupplierPrice {
   effectiveFrom        DateTime            @default(now()) @map("effective_from") @db.Timestamptz(6)
   createdAt            DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt            DateTime            @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
-  catalogItem          SupplierCatalogItem @relation(fields: [catalogItemId], references: [id], onDelete: Cascade)
+  catalogItem          SupplierCatalogItem @relation(fields: [catalogItemId], references: [id], onDelete: Cascade, map: "supplier_prices_item_fkey")
 
-  @@index([catalogItemId])
+  @@index([catalogItemId], map: "supplier_prices_item_idx")
   @@map("supplier_prices")
   @@schema("public")
 }
@@ -373,10 +400,10 @@ model SupplierPriceHistory {
   validFrom       DateTime            @map("valid_from") @db.Timestamptz(6)
   validTo         DateTime            @default(now()) @map("valid_to") @db.Timestamptz(6)
   createdAt       DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
-  catalogItem     SupplierCatalogItem @relation(fields: [catalogItemId], references: [id], onDelete: Cascade)
-  changedByUser   User?               @relation(fields: [changedByUserId], references: [id], onDelete: SetNull)
+  catalogItem     SupplierCatalogItem @relation(fields: [catalogItemId], references: [id], onDelete: Cascade, map: "supplier_price_history_item_fkey")
+  changedByUser   User?               @relation(fields: [changedByUserId], references: [id], onDelete: SetNull, map: "supplier_price_history_user_fkey")
 
-  @@index([catalogItemId, validFrom])
+  @@index([catalogItemId, validFrom], map: "supplier_price_history_item_valid_from_idx")
   @@map("supplier_price_history")
   @@schema("public")
 }
@@ -385,14 +412,14 @@ model SupplierPriceHistory {
 /// 1-to-1 with SupplierCatalogItem; created lazily when the supplier first sets availability.
 model SupplierAvailability {
   id                String                     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  catalogItemId     String                     @unique @map("catalog_item_id") @db.Uuid
+  catalogItemId     String                     @unique(map: "supplier_availabilities_item_key") @map("catalog_item_id") @db.Uuid
   status            SupplierAvailabilityStatus @default(IN_STOCK)
   availableQuantity Decimal?                   @map("available_quantity") @db.Decimal(14, 4)
   restockDate       DateTime?                  @map("restock_date") @db.Timestamptz(6)
   updatedAt         DateTime                   @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
-  catalogItem       SupplierCatalogItem        @relation(fields: [catalogItemId], references: [id], onDelete: Cascade)
+  catalogItem       SupplierCatalogItem        @relation(fields: [catalogItemId], references: [id], onDelete: Cascade, map: "supplier_availabilities_item_fkey")
 
-  @@index([catalogItemId])
+  @@index([catalogItemId], map: "supplier_availabilities_item_idx")
   @@index([status])
   @@map("supplier_availabilities")
   @@schema("public")
@@ -413,12 +440,12 @@ model SupplierRestaurantRelationship {
   notes             String?
   createdAt         DateTime                   @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt         DateTime                   @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
-  supplierProfile   SupplierProfile            @relation(fields: [supplierProfileId], references: [id], onDelete: Cascade)
-  tenant            Tenant                     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  supplierProfile   SupplierProfile            @relation(fields: [supplierProfileId], references: [id], onDelete: Cascade, map: "supplier_restaurant_relationships_supplier_fkey")
+  tenant            Tenant                     @relation(fields: [tenantId], references: [id], onDelete: Cascade, map: "supplier_restaurant_relationships_tenant_fkey")
 
-  @@unique([supplierProfileId, tenantId])
-  @@index([tenantId])
-  @@index([supplierProfileId])
+  @@unique([supplierProfileId, tenantId], map: "supplier_restaurant_relationships_pair_key")
+  @@index([tenantId], map: "supplier_restaurant_relationships_tenant_idx")
+  @@index([supplierProfileId], map: "supplier_restaurant_relationships_supplier_idx")
   @@index([status])
   @@map("supplier_restaurant_relationships")
   @@schema("public")

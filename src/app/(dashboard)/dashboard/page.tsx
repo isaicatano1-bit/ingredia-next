@@ -94,7 +94,7 @@ export default function DashboardPage() {
             Aún no tienes ningún restaurante asignado
           </h2>
           <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-400 max-w-md mx-auto">
-            Para comenzar a gestionar insumos y recetas, crea el espacio de trabajo de tu primer restaurante. Se creará automáticamente un esquema PostgreSQL aislado y seguro.
+            Envía una solicitud para abrir tu espacio de trabajo. Cuando se apruebe, podrás gestionar tus insumos y recetas.
           </p>
           <button
             type="button"
@@ -102,7 +102,7 @@ export default function DashboardPage() {
             className="mt-6 inline-flex items-center gap-2 px-6 py-3 text-sm font-semibold text-white bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 rounded-xl shadow-md shadow-emerald-600/20 transition-all cursor-pointer"
           >
             <span>➕</span>
-            <span>Crear mi primer restaurante</span>
+            <span>Solicitar mi primer restaurante</span>
           </button>
         </div>
       ) : activeTenant ? (

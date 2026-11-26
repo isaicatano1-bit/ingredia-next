@@ -4,7 +4,9 @@ import { useState, type FormEvent, useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/features/auth/context/auth-context";
+import { workspacePath } from "@/features/auth/workspace-path";
 import { ApiError } from "@/lib/api-client";
+import { MAX_PASSWORD_BYTES, passwordByteLength } from "@/lib/password-policy.mjs";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -17,7 +19,7 @@ export default function LoginPage() {
 
   useEffect(() => {
     if (!authLoading && user) {
-      router.replace(user.globalRole === "PLATFORM_ADMIN" ? "/admin" : "/dashboard");
+      router.replace(workspacePath(user));
     }
   }, [authLoading, user, router]);
 
@@ -32,6 +34,10 @@ export default function LoginPage() {
     }
     if (!password) {
       setErrorMessage("Por favor, ingresa tu contraseña.");
+      return;
+    }
+    if (passwordByteLength(password) > MAX_PASSWORD_BYTES) {
+      setErrorMessage("La contraseña no debe superar los 72 bytes UTF-8.");
       return;
     }
 
@@ -67,7 +73,7 @@ export default function LoginPage() {
           Iniciar sesión
         </h1>
         <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">
-          Ingresa a tu cuenta para administrar tus restaurantes
+          Ingresa a tu espacio de trabajo en Ingredia.
         </p>
       </div>
 

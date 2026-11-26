@@ -3,6 +3,7 @@ import nextEnv from "@next/env";
 import { GlobalRole, Prisma, PrismaClient } from "@prisma/client";
 import bcrypt from "bcryptjs";
 import { z } from "zod";
+import { isNewPasswordValid } from "../src/lib/password-policy.mjs";
 
 nextEnv.loadEnvConfig(process.cwd(), process.env.NODE_ENV !== "production");
 
@@ -13,7 +14,7 @@ async function seedAdmin() {
   if (!z.email().max(254).safeParse(email).success) {
     throw new Error("ADMIN_SEED_EMAIL debe ser un correo válido.");
   }
-  if (!password?.trim() || password.length < 12 || bcrypt.truncates(password)) {
+  if (!password || !isNewPasswordValid(password)) {
     throw new Error("ADMIN_SEED_PASSWORD debe tener al menos 12 caracteres y un máximo de 72 bytes.");
   }
 

@@ -26,7 +26,7 @@ export function failure(error: unknown): Response {
     if (code === "P2002" || code === "23505") return Response.json({ error: { code: "CONFLICT", message: "A record with these values already exists." } }, { status: 409 });
     if (code === "P2025") return Response.json({ error: { code: "NOT_FOUND", message: "The requested record was not found." } }, { status: 404 });
     if (code === "23503") return Response.json({ error: { code: "CONSTRAINT_CONFLICT", message: "The record is referenced by other data and cannot be deleted." } }, { status: 409 });
-    if (code === "23514" || code === "22P02") return Response.json({ error: { code: "INVALID_DATA", message: "The request violates a data constraint." } }, { status: 422 });
+    if (code === "23514" || code === "22P02" || code === "22003") return Response.json({ error: { code: "INVALID_DATA", message: "The request violates a data constraint." } }, { status: 422 });
   }
   const requestId = randomUUID();
   console.error(JSON.stringify({ event: "api.unhandled_error", requestId }));

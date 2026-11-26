@@ -64,10 +64,7 @@ class ProductionEmailProvider implements EmailService {
       return { success: true, messageId: data.id };
     }
 
-    // Fallback to Console Provider if external provider is not yet configured,
-    // logging a prominent configuration warning
-    console.warn(`[EMAIL] Warning: EMAIL_PROVIDER=${env.EMAIL_PROVIDER} requested but external transport is unconfigured. Falling back to console output.`);
-    return new ConsoleEmailProvider().sendPasswordResetEmail({ to, resetUrl });
+    throw new EmailDeliveryError("Production email delivery requires a configured Resend transport.");
   }
 
   async sendVerificationEmail({ to, verifyUrl }: { to: string; verifyUrl: string }): Promise<EmailDeliveryResult> {
@@ -93,12 +90,11 @@ class ProductionEmailProvider implements EmailService {
       return { success: true, messageId: data.id };
     }
 
-    console.warn(`[EMAIL] Warning: EMAIL_PROVIDER=${env.EMAIL_PROVIDER} requested but external transport is unconfigured. Falling back to console output.`);
-    return new ConsoleEmailProvider().sendVerificationEmail({ to, verifyUrl });
+    throw new EmailDeliveryError("Production email delivery requires a configured Resend transport.");
   }
 }
 
 export const emailService: EmailService =
-  env.NODE_ENV === "production" && env.EMAIL_PROVIDER !== "console"
+  env.NODE_ENV === "production"
     ? new ProductionEmailProvider()
     : new ConsoleEmailProvider();

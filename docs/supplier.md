@@ -2,6 +2,8 @@
 
 This document describes the platform-level supplier (seller) database design for Ingredia and how it integrates with the existing multitenant restaurant architecture.
 
+New accounts choose their workspace at `/bienvenida`. The seller option creates a supplier profile and its owner membership in the same transaction as the account choice. At `/vendedor`, owners and admins can create, edit and archive products with a price, presentation, and up to three photos. Staff members can browse the catalog. Photos are resized to WebP and stored in PostgreSQL. The image and catalog endpoints check supplier membership on each request.
+
 ---
 
 ## 1. Design Principles
@@ -201,4 +203,6 @@ Suppliers **cannot** see:
 Call `migrateTenantSchema(tenantId)` for each tenant after deploying migration `004_supplier_integration.sql`. The migration uses `ADD COLUMN IF NOT EXISTS` and `CREATE INDEX IF NOT EXISTS`, so it is safe to replay.
 
 ### Global schema
-Apply `prisma/migrations/0006_supplier_module/migration.sql` to the `public` schema using `npx prisma migrate deploy`. All new objects are independent; existing tables are not altered.
+Run `npm run db:migrate` to apply the global supplier module and `0008_seller_onboarding`. The latter adds workspace choices and catalog photos and backfills accounts that already have restaurant memberships, restaurant requests, or active supplier memberships.
+
+Catalog edits keep the base unit, preserve existing photos unless explicitly removed or replaced, and write the previous price to history when price or package quantity changes. A product archive keeps its references and history and excludes it and its images from active reads. Restaurant offer endpoints accept optional `globalSupplierId` and `catalogItemId` fields. A link requires an active profile, an active catalog item owned by that profile, and a matching measurement type.

@@ -4,11 +4,13 @@ import { useState, type FormEvent, useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/features/auth/context/auth-context";
+import { workspacePath } from "@/features/auth/workspace-path";
 import { ApiError } from "@/lib/api-client";
+import { isNewPasswordValid, newPasswordHint, passwordByteLength } from "@/lib/password-policy.mjs";
 
 export default function RegisterPage() {
   const router = useRouter();
-  const { register, isAuthenticated, isLoading: authLoading } = useAuth();
+  const { register, user, isLoading: authLoading } = useAuth();
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -17,10 +19,10 @@ export default function RegisterPage() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!authLoading && isAuthenticated) {
-      router.replace("/dashboard");
+    if (!authLoading && user) {
+      router.replace(workspacePath(user));
     }
-  }, [authLoading, isAuthenticated, router]);
+  }, [authLoading, user, router]);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -32,13 +34,8 @@ export default function RegisterPage() {
       return;
     }
 
-    if (password.length < 6) {
-      setErrorMessage("La contraseña debe tener al menos 6 caracteres.");
-      return;
-    }
-
-    if (password.length > 15) {
-      setErrorMessage("La contraseña no debe superar los 15 caracteres.");
+    if (!isNewPasswordValid(password)) {
+      setErrorMessage(newPasswordHint);
       return;
     }
 
@@ -49,8 +46,10 @@ export default function RegisterPage() {
 
     setIsSubmitting(true);
     try {
-      await register({ email: trimmedEmail, password });
-      router.push("/dashboard");
+      const newUser = await register({ email: trimmedEmail, password });
+      if (!newUser) {
+        setErrorMessage("Tu cuenta se creó. Inicia sesión para elegir tu espacio de trabajo.");
+      }
     } catch (err) {
       if (err instanceof ApiError) {
         if (err.code === "ACCOUNT_EXISTS" || err.status === 409) {
@@ -70,7 +69,7 @@ export default function RegisterPage() {
     }
   };
 
-  const isPasswordValid = password.length >= 6 && password.length <= 15;
+  const isPasswordValid = isNewPasswordValid(password);
   const doPasswordsMatch = password.length > 0 && password === confirmPassword;
 
   return (
@@ -80,7 +79,7 @@ export default function RegisterPage() {
           Crear cuenta
         </h1>
         <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">
-          Comienza a gestionar los costos de tu cocina hoy mismo
+          Elige tu espacio de vendedor o restaurante después de crear tu cuenta.
         </p>
       </div>
 
@@ -131,7 +130,7 @@ export default function RegisterPage() {
                   : "text-zinc-500"
               }`}
             >
-              {password.length}/6–15 caracteres
+              {passwordByteLength(password)}/72 bytes
             </span>
           </div>
           <input
@@ -139,12 +138,10 @@ export default function RegisterPage() {
             type="password"
             autoComplete="new-password"
             required
-            minLength={6}
-            maxLength={15}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             disabled={isSubmitting}
-            placeholder="Mínimo 6 caracteres"
+            placeholder="Mínimo 12 caracteres"
             className="w-full px-3.5 py-2.5 text-sm bg-zinc-50 dark:bg-zinc-950 border border-zinc-300 dark:border-zinc-700 rounded-xl focus:outline-hidden focus:ring-2 focus:ring-emerald-500 focus:border-transparent transition-all disabled:opacity-50"
           />
         </div>
@@ -184,7 +181,7 @@ export default function RegisterPage() {
 
         <button
           type="submit"
-          disabled={isSubmitting || !isPasswordValid || !doPasswordsMatch}
+          disabled={authLoading || isSubmitting || !isPasswordValid || !doPasswordsMatch}
           className="w-full flex items-center justify-center gap-2 mt-2 py-2.5 px-4 text-sm font-semibold text-white bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 disabled:opacity-60 disabled:cursor-not-allowed rounded-xl shadow-xs transition-colors cursor-pointer"
         >
           {isSubmitting ? (

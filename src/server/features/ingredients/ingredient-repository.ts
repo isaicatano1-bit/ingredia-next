@@ -11,6 +11,26 @@ export async function findPurchaseUnit(client: PoolClient,id: string) {
   return Boolean(result.rowCount);
 }
 
+export async function lockIngredientUnitChange(client: PoolClient, id: string, unitId: string) {
+  const result = await client.query<{ same_type: boolean }>(
+    `SELECT old.measurement_type = replacement.measurement_type AS same_type
+     FROM ingredients i
+     JOIN units old ON old.id=i.purchase_unit_id JOIN units replacement ON replacement.id=$2
+     WHERE i.id=$1 AND i.archived_at IS NULL FOR UPDATE OF i`,
+    [id, unitId],
+  );
+  return result.rows[0];
+}
+
+export async function ingredientHasUnitReferences(client: PoolClient, id: string) {
+  const result = await client.query<{ has_links: boolean }>(
+    `SELECT EXISTS (SELECT 1 FROM supplier_ingredients WHERE ingredient_id=$1)
+       OR EXISTS (SELECT 1 FROM recipe_ingredients WHERE ingredient_id=$1) AS has_links`,
+    [id],
+  );
+  return result.rows[0].has_links;
+}
+
 export async function lockIdempotencyKey(client: PoolClient, scope: string) {
   await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [scope]);
 }
@@ -41,16 +61,21 @@ export async function insertIngredient(client: PoolClient,input: CreateIngredien
 }
 
 export async function findIngredient(client: PoolClient,id: string) {
-  const result = await client.query<IngredientRow>(`${SELECT_FIELDS} ${SELECT_FROM} WHERE i.id=$1 AND i.archived_at IS NULL`, [id]);
+  const result = await client.query<IngredientRow>(`SELECT ${SELECT_FIELDS} ${SELECT_FROM} WHERE i.id=$1 AND i.archived_at IS NULL`, [id]);
   return result.rows[0] ?? null;
 }
 
 export async function listIngredients(client: PoolClient,options: {limit:number;offset:number;search?:string}) {
   const pattern = options.search ? `%${options.search}%` : null;
-  const [rows,count] = await Promise.all([
-    client.query<IngredientRow>(`${SELECT_FIELDS} ${SELECT_FROM} WHERE i.archived_at IS NULL AND ($3::text IS NULL OR i.name ILIKE $3) ORDER BY i.name LIMIT $1 OFFSET $2`, [options.limit,options.offset,pattern]),
-    client.query<{total:string}>("SELECT count(*)::text AS total FROM ingredients WHERE archived_at IS NULL AND ($1::text IS NULL OR name ILIKE $1)", [pattern]),
-  ]);
+  const rows = await client.query<IngredientRow>(
+    `SELECT ${SELECT_FIELDS} ${SELECT_FROM} WHERE i.archived_at IS NULL AND ($3::text IS NULL OR i.name ILIKE $3)
+     ORDER BY i.name, i.id LIMIT $1 OFFSET $2`,
+    [options.limit, options.offset, pattern],
+  );
+  const count = await client.query<{ total: string }>(
+    "SELECT count(*)::text AS total FROM ingredients WHERE archived_at IS NULL AND ($1::text IS NULL OR name ILIKE $1)",
+    [pattern],
+  );
   return {rows:rows.rows,total:Number(count.rows[0].total)};
 }
 

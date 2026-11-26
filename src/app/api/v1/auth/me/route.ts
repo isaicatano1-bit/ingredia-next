@@ -6,11 +6,18 @@ import { getCookie, issueSession, readSessionDetails, sessionCookie, shouldRefre
 export async function GET(request: Request): Promise<Response> {
   try {
     const user = await authenticate(request);
-    const memberships = await prisma.membership.findMany({
-      where: { userId: user.id },
-      select: { role: true, tenant: { select: { id: true, name: true } } },
-      orderBy: { createdAt: "asc" },
-    });
+    const [memberships, supplierMemberships] = await Promise.all([
+      prisma.membership.findMany({
+        where: { userId: user.id },
+        select: { role: true, tenant: { select: { id: true, name: true } } },
+        orderBy: { createdAt: "asc" },
+      }),
+      prisma.supplierMembership.findMany({
+        where: { userId: user.id, supplierProfile: { archivedAt: null } },
+        select: { role: true, supplierProfile: { select: { id: true, name: true, defaultCurrencyCode: true } } },
+        orderBy: { createdAt: "asc" },
+      }),
+    ]);
 
     const response = success({
       user: {
@@ -18,6 +25,8 @@ export async function GET(request: Request): Promise<Response> {
         email: user.email,
         emailVerifiedAt: user.emailVerifiedAt,
         globalRole: user.globalRole,
+        accountType: user.accountType,
+        sellerBusinesses: supplierMemberships.map(({ role, supplierProfile }) => ({ ...supplierProfile, role })),
       },
       tenants: memberships.map(({ role, tenant }) => ({ ...tenant, role })),
     });

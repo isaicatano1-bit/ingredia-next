@@ -4,6 +4,9 @@ import { prisma } from "@/server/database/prisma";
 import { AppError } from "@/server/api/errors/app-error";
 import { provisionTenant } from "@/server/database/tenant-provisioning";
 import type { TenantRequestStatus } from "@prisma/client";
+import { z } from "zod";
+
+const uuid = z.uuid();
 
 export async function createTenantRequest(applicantUserId: string, data: {
   businessName: string; legalName?: string; businessType: string; country: string;
@@ -64,16 +67,25 @@ export async function decideTenantRequest(actorId: string, id: string, decision:
   if (current.status !== "PROVISIONING") throw new AppError("The request is already being reviewed.", 409, "REQUEST_NOT_PENDING");
 
   // The request UUID is the stable tenant ID and the provisioner records it transactionally.
-  const tenant = await provisionTenant({ tenantId: id, name: current.businessName, ownerUserId: current.applicantUserId, idempotencyKey: `tenant-request:${id}` });
+  const tenant = await provisionTenant({
+    tenantId: id, name: current.businessName, ownerUserId: current.applicantUserId, idempotencyKey: `tenant-request:${id}`,
+  }).catch(async (error: unknown) => {
+    await recordProvisioningFailure(id).catch(() => undefined);
+    throw error;
+  });
   const result = await prisma.$transaction(async (tx) => {
-    const updated = await tx.tenantCreationRequest.update({ where: { id }, data: { status: "APPROVED", tenantId: tenant.tenantId, provisioningError: null, reviewedByUserId: actorId, reviewedAt: new Date() } });
+    const finalized = await tx.tenantCreationRequest.updateMany({
+      where: { id, status: "PROVISIONING" },
+      data: { status: "APPROVED", tenantId: tenant.tenantId, provisioningError: null, reviewedByUserId: actorId, reviewedAt: new Date() },
+    });
+    if (!finalized.count) throw new AppError("The request already has a final decision.", 409, "REQUEST_NOT_PENDING");
     await tx.adminAuditEvent.create({ data: { actorUserId: actorId, action: "TENANT_REQUEST_APPROVED", targetType: "TenantCreationRequest", targetId: id, metadata: { tenantId: tenant.tenantId } } });
-    return updated;
+    return tx.tenantCreationRequest.findUniqueOrThrow({ where: { id } });
   });
   return { ...result, tenant: { id: tenant.tenantId, name: current.businessName } };
 }
 
-export async function recordProvisioningFailure(id: string) {
+async function recordProvisioningFailure(id: string) {
   await prisma.tenantCreationRequest.updateMany({ where: { id, status: "PROVISIONING" }, data: { provisioningError: "Provisioning failed. An administrator can retry approval." } });
 }
 
@@ -92,7 +104,7 @@ export async function getAdminOverview() {
 }
 
 export async function listAdminUsers(page: number, limit: number, search?: string, verified?: boolean, from?: Date, to?: Date) {
-  const where = { ...(search ? { OR: [{ email: { contains: search, mode: "insensitive" as const } }, { id: search }] } : {}), ...(verified === undefined ? {} : { emailVerifiedAt: verified ? { not: null } : null }), ...(from || to ? { createdAt: { ...(from ? { gte: from } : {}), ...(to ? { lte: to } : {}) } } : {}) };
+  const where = { ...(search ? { OR: [{ email: { contains: search, mode: "insensitive" as const } }, ...(uuid.safeParse(search).success ? [{ id: search }] : [])] } : {}), ...(verified === undefined ? {} : { emailVerifiedAt: verified ? { not: null } : null }), ...(from || to ? { createdAt: { ...(from ? { gte: from } : {}), ...(to ? { lte: to } : {}) } } : {}) };
   const [data, total] = await prisma.$transaction([
     prisma.user.findMany({ where, skip: (page - 1) * limit, take: limit, orderBy: { createdAt: "desc" }, select: { id: true, email: true, emailVerifiedAt: true, globalRole: true, createdAt: true, _count: { select: { memberships: true, supplierMemberships: true } } } }),
     prisma.user.count({ where }),
@@ -107,7 +119,7 @@ export async function getAdminUser(id: string) {
 }
 
 export async function listAdminTenants(page: number, limit: number, search?: string) {
-  const where = search ? { OR: [{ name: { contains: search, mode: "insensitive" as const } }, { id: search }] } : {};
+  const where = search ? { OR: [{ name: { contains: search, mode: "insensitive" as const } }, ...(uuid.safeParse(search).success ? [{ id: search }] : [])] } : {};
   const [data, total] = await prisma.$transaction([
     prisma.tenant.findMany({ where, skip: (page - 1) * limit, take: limit, orderBy: { createdAt: "desc" }, select: { id: true, name: true, schemaName: true, createdAt: true, memberships: { where: { role: "OWNER" }, take: 1, select: { user: { select: { id: true, email: true } } } }, _count: { select: { memberships: true } }, creationRequest: { select: { status: true, provisioningError: true } } } }),
     prisma.tenant.count({ where }),

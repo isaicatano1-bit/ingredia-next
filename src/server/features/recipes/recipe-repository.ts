@@ -16,7 +16,7 @@ export async function findRecipeReferences(client: PoolClient, input: RecipeInpu
     client.query("SELECT 1 FROM units WHERE id=$1", [input.yieldUnitId]),
     Promise.all(input.ingredients.map(async (item) => {
       const [ingredient, unit] = await Promise.all([
-        client.query("SELECT 1 FROM ingredients WHERE id=$1 AND archived_at IS NULL", [item.ingredientId]),
+        client.query("SELECT 1 FROM ingredients WHERE id=$1 AND archived_at IS NULL FOR SHARE", [item.ingredientId]),
         client.query("SELECT 1 FROM units WHERE id=$1", [item.unitId]),
       ]);
       return { ingredientFound: Boolean(ingredient.rowCount), unitFound: Boolean(unit.rowCount) };

@@ -12,8 +12,8 @@ import type {
 } from "@/server/auth/schemas/auth";
 
 function resolveAppBaseUrl(overrideUrl?: string): string {
-  if (overrideUrl) return overrideUrl.replace(/\/$/, "");
   if (env.APP_BASE_URL) return env.APP_BASE_URL.replace(/\/$/, "");
+  if (overrideUrl) return overrideUrl.replace(/\/$/, "");
   return "http://localhost:3000";
 }
 
@@ -153,21 +153,24 @@ export async function resetPassword(input: ResetPasswordInput) {
 
   const passwordHash = await hashPassword(input.password);
 
-  // Invalidate token, update password and increment session_version to revoke all active sessions
-  await prisma.$transaction([
-    prisma.user.update({
-      where: { id: record.userId },
-      data: {
-        passwordHash,
-        passwordChangedAt: new Date(),
-        sessionVersion: { increment: 1 },
-      },
-    }),
-    prisma.passwordResetToken.update({
-      where: { id: record.id },
-      data: { usedAt: new Date() },
-    }),
-  ]);
+  const now = new Date();
+  try {
+    await prisma.$transaction([
+      prisma.passwordResetToken.update({
+        where: { id: record.id, usedAt: null, expiresAt: { gt: now } },
+        data: { usedAt: now },
+      }),
+      prisma.user.update({
+        where: { id: record.userId },
+        data: { passwordHash, passwordChangedAt: now, sessionVersion: { increment: 1 } },
+      }),
+    ]);
+  } catch (error) {
+    if (typeof error === "object" && error !== null && "code" in error && error.code === "P2025") {
+      throw new AppError("The password reset token is invalid or has expired.", 400, "INVALID_TOKEN");
+    }
+    throw error;
+  }
 
   return {
     success: true,

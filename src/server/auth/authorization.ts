@@ -1,4 +1,5 @@
 import "server-only";
+import type { AccountType } from "@prisma/client";
 import { prisma } from "@/server/database/prisma";
 import { AppError } from "@/server/api/errors/app-error";
 import { getCookie, readSessionDetails, SESSION_COOKIE } from "@/server/auth/session";
@@ -9,6 +10,7 @@ export type AuthenticatedUser = {
   id: string;
   email: string;
   globalRole?: "USER" | "PLATFORM_ADMIN";
+  accountType?: AccountType | null;
   emailVerifiedAt?: Date | null;
   sessionVersion?: number;
 };
@@ -20,7 +22,7 @@ export async function authenticate(request: Request): Promise<AuthenticatedUser>
   const session = await readSessionDetails(token);
   const user = await prisma.user.findUnique({
     where: { id: session.userId },
-    select: { id: true, email: true, sessionVersion: true, emailVerifiedAt: true, globalRole: true },
+    select: { id: true, email: true, sessionVersion: true, emailVerifiedAt: true, globalRole: true, accountType: true },
   });
   if (!user) throw new AppError("Authentication is required.", 401, "AUTH_REQUIRED");
   if (user.sessionVersion > session.sessionVersion) {
@@ -30,6 +32,7 @@ export async function authenticate(request: Request): Promise<AuthenticatedUser>
     id: user.id,
     email: user.email,
     globalRole: user.globalRole,
+    accountType: user.accountType,
     emailVerifiedAt: user.emailVerifiedAt,
     sessionVersion: user.sessionVersion,
   };

@@ -6,6 +6,7 @@ export type SupplierIngredientRow = {
   supplier_id: string;
   ingredient_id: string;
   supplier_product_code: string | null;
+  catalog_item_id: string | null;
   purchase_unit_id: string;
   unit_name: string;
   unit_abbreviation: string;
@@ -23,6 +24,7 @@ export function mapSupplierIngredient(row: SupplierIngredientRow): SupplierIngre
     supplierId: row.supplier_id,
     ingredientId: row.ingredient_id,
     supplierProductCode: row.supplier_product_code,
+    catalogItemId: row.catalog_item_id,
     purchaseUnit: { id: row.purchase_unit_id, name: row.unit_name, abbreviation: row.unit_abbreviation },
     quotedUnitPrice: row.last_known_unit_price,
     currencyCode: row.currency_code,

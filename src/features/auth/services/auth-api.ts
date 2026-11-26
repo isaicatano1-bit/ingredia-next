@@ -1,7 +1,16 @@
 import { apiRequest } from "@/lib/api-client";
+import type { SellerBusiness } from "@/features/sellers/catalog-types";
 
 export type Credentials = { email: string; password: string };
-export type SessionUser = { id: string; email: string; emailVerifiedAt?: string | null; globalRole?: "USER" | "PLATFORM_ADMIN" };
+export type AccountType = "SELLER" | "RESTAURANT_OWNER";
+export type SessionUser = {
+  id: string;
+  email: string;
+  emailVerifiedAt?: string | null;
+  globalRole?: "USER" | "PLATFORM_ADMIN";
+  accountType?: AccountType | null;
+  sellerBusinesses?: SellerBusiness[];
+};
 export type TenantMembership = { id: string; name: string; role: "OWNER" | "ADMIN" | "MEMBER" };
 export type CurrentUser = { user: SessionUser; tenants: TenantMembership[] };
 
@@ -27,6 +36,17 @@ export const logout = () => apiRequest<void>("/api/v1/auth/logout", { method: "P
 
 export async function getCurrentUser() {
   return (await apiRequest<{ data: CurrentUser }>("/api/v1/auth/me")).data;
+}
+
+type AccountChoice =
+  | { accountType: "RESTAURANT_OWNER" }
+  | { accountType: "SELLER"; businessName: string; countryCode: string; currencyCode: string };
+
+export async function completeOnboarding(choice: AccountChoice) {
+  await apiRequest("/api/v1/auth/onboarding", {
+    method: "POST",
+    body: JSON.stringify(choice),
+  });
 }
 
 export async function selectTenant(tenantId: string) {

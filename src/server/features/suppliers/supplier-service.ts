@@ -1,5 +1,6 @@
 import "server-only";
 import { createHash } from "node:crypto";
+import type { PoolClient } from "pg";
 import { AppError } from "@/server/api/errors/app-error";
 import { withTenantClient } from "@/server/database/tenant-pool";
 import type { AuthorizedTenant, Role } from "@/server/auth/authorization";
@@ -16,6 +17,12 @@ function requireManager(tenant: AuthorizedTenant) {
   }
 }
 
+async function validateGlobalSupplier(client: PoolClient, id?: string | null) {
+  if (id && !await repository.activeGlobalSupplierExists(client, id)) {
+    throw new AppError("The global supplier is unavailable.", 422, "INVALID_GLOBAL_SUPPLIER");
+  }
+}
+
 export async function createSupplier(tenant: AuthorizedTenant,input: SupplierInput,idempotencyKey: string) {
   requireManager(tenant);
   return withTenantClient(tenant, async (client) => {
@@ -28,6 +35,7 @@ export async function createSupplier(tenant: AuthorizedTenant,input: SupplierInp
       throw new AppError("An operation with this key is still being processed.",409,"IDEMPOTENCY_IN_PROGRESS");
     }
     if (previous) await repository.deleteIdempotencyRecord(client,tenant.tenantId,OPERATION,idempotencyKey);
+    await validateGlobalSupplier(client, input.globalSupplierId);
     await repository.insertIdempotencyRecord(client,tenant.tenantId,OPERATION,idempotencyKey,hash);
     const supplier = mapSupplier(await repository.insertSupplier(client,input));
     await repository.saveIdempotencyResponse(client,tenant.tenantId,OPERATION,idempotencyKey,supplier);
@@ -53,6 +61,16 @@ export async function getSupplier(tenant: AuthorizedTenant,id: string): Promise<
 export async function updateSupplier(tenant: AuthorizedTenant,id: string,input: Partial<SupplierInput>) {
   requireManager(tenant);
   return withTenantClient(tenant, async (client) => {
+    if (input.globalSupplierId !== undefined) {
+      const current = await repository.findSupplier(client, id, true);
+      if (!current) throw new AppError("Supplier not found.", 404, "NOT_FOUND");
+      if (input.globalSupplierId !== current.global_supplier_id) {
+        if (await repository.hasCatalogLinks(client, id)) {
+          throw new AppError("Unlink the supplier's catalog offers first.", 409, "CATALOG_LINKS_EXIST");
+        }
+        await validateGlobalSupplier(client, input.globalSupplierId);
+      }
+    }
     if (!await repository.updateSupplier(client,id,input)) throw new AppError("Supplier not found.",404,"NOT_FOUND");
     const updated = await repository.findSupplier(client,id);
     if (!updated) throw new Error("Updated supplier could not be loaded");

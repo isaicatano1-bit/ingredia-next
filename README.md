@@ -18,17 +18,19 @@
 Sigue este paso a paso para arrancar el entorno de desarrollo desde cero:
 
 ### Paso 1: Clonar el repositorio y configurar variables de entorno
-Copia la plantilla de variables de entorno `.env.example` a `.env.local`:
+Copia la plantilla de variables de entorno `.env.example` a `.env`:
 
 ```bash
-cp .env.example .env.local
+cp .env.example .env
 ```
 
-Asegúrate de que en `.env.local` la variable `JWT_SECRET` tenga una cadena aleatoria segura de al menos 32 caracteres. Las cadenas de conexión por defecto apuntan a la base de datos local de Docker:
+Asegúrate de que en `.env` la variable `JWT_SECRET` tenga una cadena aleatoria segura de al menos 32 caracteres. Las cadenas de conexión por defecto apuntan a la base de datos local de Docker:
 - `DATABASE_URL`: Conexión de la aplicación a PostgreSQL con el esquema `public`.
 - `DIRECT_URL`: Conexión directa utilizada por Prisma para aplicar migraciones.
 - `TENANT_PROVISIONING_DATABASE_URL`: Conexión con privilegios para crear esquemas de nuevos restaurantes.
 - `APP_BASE_URL`: Origen de la aplicación (por defecto `http://localhost:3000`).
+
+Si también tienes un archivo `.env.local`, verifica que sus conexiones coincidan con las de `.env`. Next.js da prioridad a `.env.local` y Prisma CLI carga `.env`. Las variables exportadas en la terminal tienen prioridad para ambos.
 
 ### Paso 2: Levantar los servicios de infraestructura
 Inicia la base de datos PostgreSQL mediante Docker Compose:
@@ -46,7 +48,7 @@ npm run db:generate
 npm run db:migrate
 ```
 
-> **Nota sobre migraciones:** `npm run db:migrate` ejecuta `prisma migrate deploy`, aplicando las migraciones compartidas del esquema `public` (`0001_global` a `0007_global_admin`). Las migraciones de inquilinos (`prisma/tenant-migrations/`) se aplican de forma aislada y automática cuando se aprueba y aprovisiona un restaurante.
+> **Nota sobre migraciones:** `npm run db:migrate` ejecuta `prisma migrate deploy` y aplica las migraciones compartidas del esquema `public`, incluidas `0008_seller_onboarding` y `0009_catalog_lookup`. Las migraciones de inquilinos (`prisma/tenant-migrations/`) se aplican de forma aislada y automática cuando se aprueba y aprovisiona un restaurante.
 
 ### Paso 4: Iniciar el servidor de desarrollo
 Arranca Next.js en modo desarrollo:
@@ -88,7 +90,7 @@ Para probar y verificar los flujos de la aplicación de extremo a extremo:
 ### 4.1 Registro, Inicio de Sesión y Recuperación de Cuenta
 1. Ingresa a `http://localhost:3000/register`.
 2. Introduce tu correo electrónico y una contraseña segura (mínimo 12 caracteres, máx 72 bytes UTF-8).
-3. Tras registrarte, serás redirigido al panel principal (`/dashboard`) con una sesión activa gestionada por cookie segura HTTP-only.
+3. Tras registrarte, elige entre vendedor y dueño de restaurante en `/bienvenida`. El vendedor configura su negocio y accede a `/vendedor` para crear, editar y archivar productos con fotos y precios. El dueño solicita su restaurante desde `/dashboard`.
 4. Para iniciar sesión posteriormente, ingresa a `/login`.
 5. Si olvidaste tu contraseña, accede a `/forgot-password` para solicitar un enlace de restablecimiento seguro (expira en 1 hora).
 6. Si tu cuenta no está verificada, recibirás un aviso en el dashboard con opción a reenviar el correo de verificación (`/verify-email`).
@@ -176,7 +178,7 @@ Actualmente, las operaciones del restaurante están expuestas en los endpoints d
 ### 2026-11-24 — Fase 3: Autenticación Completa y Seguridad
 - **Estado:** IMPLEMENTED
 - **Cambios:**
-  - Esquema de validación dedicado para login (`loginSchema`) que acepta cualquier contraseña no vacía sin imponer reglas de complejidad de registro, mitigando enumeración de cuentas.
+  - Esquema de validación dedicado para login (`loginSchema`) que acepta contraseñas no vacías de hasta 72 bytes y permite credenciales históricas más cortas, mitigando enumeración de cuentas.
   - Validación estricta en registro (`registerSchema`): mínimo 12 caracteres, máximo 72 bytes UTF-8 (límite nativo de bcrypt) y normalización canónica de email.
   - Mitigación de Account Lockout DoS mediante rate limiting híbrido (IP global + IP+cuenta combinados), evitando que atacantes bloqueen usuarios legítimos.
   - Flujo de recuperación de contraseña (`/forgot-password`, `/reset-password` y endpoints `/api/v1/auth/forgot-password`, `/api/v1/auth/reset-password`) con tokens criptográficos uniuso (`crypto.randomBytes`), expiración a 1 hora, almacenamiento hasheado en DB (SHA-256) e invalidación de sesiones activas.
@@ -269,3 +271,5 @@ Actualmente, las operaciones del restaurante están expuestas en los endpoints d
 - [Compras y Proveedores](docs/purchasing.md) — Ciclo de vida y reglas de compras inmutables.
 - [Autenticación](docs/authentication.md) — Gestión de sesiones, cookies y JWT.
 - [Módulo de Proveedor](docs/supplier.md) — Esquemas, roles, catálogo, precios e integración B2B con restaurantes.
+
+La matriz de soporte, el diagrama entidad-relación y los límites de la validación están en [Base de datos](docs/database.md#stabilization-audit).

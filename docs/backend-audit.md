@@ -1,6 +1,121 @@
 # Auditoría del backend Ingredia
 
-Revisión realizada el 22 de octubre de 2026. Clasifico como **verificado** solo lo cubierto por un comando o test ejecutado. La disponibilidad de la conexión se evalúa separada de la existencia del código.
+## Stabilization review — 26 November 2026
+
+### Estado y correcciones
+
+La base global conserva Prisma y cada restaurante conserva sus tablas SQL en un esquema propio. La [auditoría de base de datos](database.md#stabilization-audit) incluye el inventario de entidades, el ERD, el soporte por módulo y las relaciones que faltan para los flujos planificados.
+
+| Hallazgo | Corrección |
+| --- | --- |
+| Tres pruebas de autenticación bloqueadas por el límite anterior de 15 caracteres | Registro, seed y reset comparten un mínimo de 12 caracteres Unicode y un máximo de 72 bytes UTF-8. El login permite contraseñas históricas más cortas y aplica el máximo de bcrypt. |
+| Dos usos concurrentes de un token podían cambiar la contraseña dos veces | El consumo verifica que el token siga vigente y sin usar dentro de la transacción que cambia el hash y revoca sesiones. |
+| La búsqueda de usuarios o restaurantes trataba cualquier texto como UUID | Se aplica el filtro por UUID solo cuando el dato es válido. |
+| Dos aprobaciones podían registrar dos decisiones de auditoría | El cambio condicional de estado y el evento de auditoría ocurren en la misma transacción. |
+| El listado y la consulta individual de ingredientes enviaban SQL sin `SELECT` | Las consultas se corrigieron y el test ahora verifica acceso al listado usando una membresía real. |
+| Los campos de migración 004 carecían de validación en la aplicación | Se validan el perfil, la pertenencia del artículo al proveedor, su estado y la dimensión. La desvinculación y los cambios de dimensión preservan la coherencia de las referencias existentes. |
+| Una receta podía dejar de contar un ingrediente archivado | El costeo conserva todos los componentes de la receta y usa un desempate estable para el último precio confirmado. |
+| El catálogo de vendedores solo cubría altas y listado | Se agregaron detalle, edición y archivado. Las actualizaciones conservan el historial de precios y las fotos se reemplazan en una sola transacción. |
+| Nombres de restricciones e índices divergían entre Prisma y SQL | Se mapearon los nombres existentes. `0009_catalog_lookup` aporta el índice de paginación del catálogo. |
+| La plantilla incluía una conexión no local y producción podía mostrar enlaces de autenticación en logs | La plantilla usa el PostgreSQL local de Docker. En producción se requiere un transporte Resend configurado y el origen canónico controla los enlaces. |
+
+### Seguridad y entrega
+
+- Las operaciones de administrador verifican el rol persistido en PostgreSQL. El rol global, la membresía de restaurante y la membresía de proveedor son autorizaciones distintas. Las pruebas cubren solicitudes de un usuario ordinario, dos aprobaciones concurrentes y acceso HTTP a un restaurante con y sin membresía.
+- El catálogo valida origen y sesión en las mutaciones y limita los permisos de escritura a dueño y administrador del proveedor. Las fotos se limitan a tres archivos de 2 MiB, se validan por su contenido, se recodifican a WebP y se sirven con autorización privada y `nosniff`.
+- Next.js 16.4.5 incorporó los parches publicados en noviembre. Next.js 16.4.6 es la release estable consultada e incluye esos cambios. La actualización de `next`, `@next/env` y `eslint-config-next` está en el commit local `0cc538a` de `security/next-16.4.6`. Se compiló la actualización aislada y también una copia con los cambios de negocio. [Publicación de seguridad](https://nextjs.org/blog/november-2026-security-release) · [Next.js 16.4.6](https://github.com/vercel/next.js/releases/tag/v16.4.6)
+- `npm audit --omit=dev` en el worktree de seguridad reportó cuatro alertas altas asociadas a la cadena de herramientas de Prisma. La corrección propuesta por npm requiere una versión mayor de Prisma y queda para una actualización independiente. [Aviso de deepmerge-ts](https://github.com/advisories/GHSA-ggr8-5vv4-36mx) · [Aviso de Effect](https://github.com/advisories/GHSA-7589-6fvf-x4pw)
+- Revisar la credencial de la antigua plantilla y rotarla si llegó a usarse. El historial de Git debe tratarse como una posible exposición. Verificar el transporte de correo y los permisos de los roles de PostgreSQL en el entorno destino.
+- Las migraciones se ejecutaron en PostgreSQL local efímero. Sigue pendiente inspeccionar el estado de migraciones del entorno destino en un despliegue autorizado. El flujo de despliegue por SSH debe coordinar las migraciones antes de habilitar la compilación nueva.
+
+### Validación y límites
+
+La ejecución completa con PostgreSQL 18 dejó 108 pruebas aprobadas en 20 archivos. Incluye la política de contraseñas, el seed y su repetición, la búsqueda de usuarios, rechazo y aprobación, concurrencia, membresía, actualización de restaurante existente, aislamiento, FK, compras inmutables, referencias globales inválidas, CRUD de catálogo, histórico y fotos. La instalación desde cero y la actualización de `0007` a `0009` terminaron con Prisma sin diferencias y con las cuentas antiguas clasificadas por sus membresías o solicitudes. Pasaron generación de Prisma, TypeScript y ESLint. El build de Next.js 16.4.2 pasó tras reintentar por el aviso del CLI. El build integrado con 16.4.6 pasó y se probó en navegador el acceso de administrador, las dos opciones de registro y crear, editar y archivar un producto. CI inicia un PostgreSQL desechable y ejecuta las integraciones con las migraciones aplicadas.
+
+Los flujos web de menú, publicación y propuesta de venta, descubrimiento de vendedores, comparación de precios globales, disponibilidad y relaciones comerciales requieren APIs y pantallas. La [matriz de soporte](database.md#support-matrix) distingue qué partes ya están modeladas. También quedan por medir las consultas de listados en carga real y definir cómo reconciliar enlaces durante importaciones SQL o purgas administrativas.
+
+### Inventario para revisión de Git
+
+Los cambios de negocio permanecen locales en `main`. El commit de seguridad separado contiene solo `package.json` y `package-lock.json`. Para el commit de estabilización, incluir los archivos de código, migración, pruebas, documentación y configuración enumerados aquí tras revisar el diff. Las variables locales, credenciales, certificados, fotos y artefactos de build quedan fuera del commit.
+
+<details>
+<summary>Archivos nuevos o modificados en main</summary>
+
+- `.env.example`
+- `.github/workflows/ci.yml`
+- `Dockerfile`
+- `README.md`
+- `docs/admin.md`
+- `docs/architecture.md`
+- `docs/authentication.md`
+- `docs/backend-audit.md`
+- `docs/database.md`
+- `docs/multitenancy.md`
+- `docs/supplier.md`
+- `package-lock.json`
+- `package.json`
+- `prisma/migrations/0008_seller_onboarding/migration.sql`
+- `prisma/migrations/0009_catalog_lookup/migration.sql`
+- `prisma/schema.prisma`
+- `prisma/seed.mjs`
+- `src/app/(auth)/login/page.tsx`
+- `src/app/(auth)/register/page.tsx`
+- `src/app/(auth)/reset-password/page.tsx`
+- `src/app/(dashboard)/dashboard/page.tsx`
+- `src/app/(dashboard)/layout.tsx`
+- `src/app/api/v1/admin/tenant-requests/[id]/approve/route.ts`
+- `src/app/api/v1/auth/me/route.ts`
+- `src/app/api/v1/auth/onboarding/route.ts`
+- `src/app/api/v1/seller/catalog/[id]/route.ts`
+- `src/app/api/v1/seller/catalog/images/[id]/route.ts`
+- `src/app/api/v1/seller/catalog/route.ts`
+- `src/app/bienvenida/page.tsx`
+- `src/app/vendedor/page.tsx`
+- `src/features/auth/components/account-onboarding.tsx`
+- `src/features/auth/context/auth-context.tsx`
+- `src/features/auth/services/auth-api.ts`
+- `src/features/auth/workspace-path.ts`
+- `src/features/sellers/catalog-config.ts`
+- `src/features/sellers/catalog-types.ts`
+- `src/features/sellers/product-form.tsx`
+- `src/features/sellers/seller-portal.tsx`
+- `src/features/suppliers/types/supplier-ingredient.ts`
+- `src/features/suppliers/types/supplier.ts`
+- `src/lib/api-client.ts`
+- `src/lib/password-policy.mjs`
+- `src/proxy.ts`
+- `src/server/api/responses/json.ts`
+- `src/server/auth/auth-service.ts`
+- `src/server/auth/authorization.ts`
+- `src/server/auth/schemas/auth.ts`
+- `src/server/email/email-service.ts`
+- `src/server/features/admin/admin-service.ts`
+- `src/server/features/ingredients/ingredient-repository.ts`
+- `src/server/features/ingredients/ingredient-service.ts`
+- `src/server/features/recipes/costing/recipe-costing-repository.ts`
+- `src/server/features/recipes/recipe-repository.ts`
+- `src/server/features/sellers/catalog-mapper.ts`
+- `src/server/features/sellers/catalog-repository.ts`
+- `src/server/features/sellers/catalog-service.ts`
+- `src/server/features/sellers/catalog-upload.ts`
+- `src/server/features/suppliers/schemas/supplier-ingredient.ts`
+- `src/server/features/suppliers/schemas/supplier.ts`
+- `src/server/features/suppliers/supplier-ingredient-mapper.ts`
+- `src/server/features/suppliers/supplier-ingredient-repository.ts`
+- `src/server/features/suppliers/supplier-ingredient-service.ts`
+- `src/server/features/suppliers/supplier-ingredient-types.ts`
+- `src/server/features/suppliers/supplier-mapper.ts`
+- `src/server/features/suppliers/supplier-repository.ts`
+- `src/server/features/suppliers/supplier-service.ts`
+- `src/server/features/suppliers/supplier-types.ts`
+- `tests/integration/admin-and-integrity.test.ts`
+- `tests/integration/seller-catalog.test.ts`
+- `tests/security/auth-endpoints.test.ts`
+- `tests/unit/admin-service.test.ts`
+
+</details>
+
+## Auditoría histórica del 22 de octubre de 2026
 
 ## Estado factual
 

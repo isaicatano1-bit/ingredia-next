@@ -8,8 +8,8 @@ Ingredia utilizes an enterprise-grade, stateful-JWT authentication architecture 
 
 - **Password Storage:** Hashed with `bcryptjs` using Work Factor 12 (`$2b$12$...`).
 - **Cryptographic Limitations:** Bcrypt naturally truncates input at 72 bytes. Ingredia rigorously validates `new TextEncoder().encode(password).byteLength <= 72` and rejects inputs exceeding this boundary in `src/server/security/password.ts`.
-- **Registration Policy (`registerSchema`):** Minimum 12 characters, maximum 128 characters, maximum 72 UTF-8 bytes.
-- **Login Policy (`loginSchema`):** Accepts any non-empty password (`min(1)`), without leaking password length or composition requirements to unauthenticated clients.
+- **New passwords:** Registration, password reset and the admin seed require at least 12 Unicode code points and at most 72 UTF-8 bytes. The browser and server share the same validation.
+- **Login:** A non-empty password may contain at most 72 UTF-8 bytes. Accounts with a shorter legacy password can still authenticate and use password reset to adopt the current policy.
 - **Email Normalization:** All emails are trimmed and converted to lowercase (`trim().email().toLowerCase()`) on both client and server before lookup or persistence.
 - **Timing Attack Mitigation:** When an unrecognized email attempts to log in, the backend computes a dummy `hashPassword()` before returning `401 INVALID_CREDENTIALS`, preventing email enumeration via response timing discrepancies.
 
@@ -95,3 +95,5 @@ Ingredia supports two levels of session revocation:
 ## 8. Platform administrator role
 
 `users.global_role` is independent of restaurant `MembershipRole` and `SupplierRole`. Every admin API handler authenticates the existing HTTP-only session and reads the current global role from PostgreSQL on each request. A request payload, tenant membership, supplier membership, or browser storage value cannot grant platform privileges. See [`admin.md`](admin.md) for the operator-only first-admin bootstrap process.
+
+Reset uses a conditional write for the unused, unexpired token in the same transaction that increments the user session version. PostgreSQL integration tests verify that concurrent use of the same token changes the password once. Production mail requires a configured Resend transport. Password reset and verification URLs appear in the console only for nonproduction environments.

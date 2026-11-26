@@ -15,17 +15,20 @@ const NAV_ITEMS = [
 ];
 
 export default function DashboardLayout({ children }: { children: ReactNode }) {
-  const { user, isAuthenticated, isLoading, logout } = useAuth();
+  const { user, tenants, isLoading, logout } = useAuth();
   const router = useRouter();
   const pathname = usePathname();
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const hasSellerBusiness = Boolean(user?.sellerBusinesses?.length);
+  let redirectPath: string | null = null;
+  if (!user) redirectPath = "/login";
+  else if (!user.accountType && user.globalRole !== "PLATFORM_ADMIN" && !tenants.length && !hasSellerBusiness) redirectPath = "/bienvenida";
+  else if (user.accountType === "SELLER" && !tenants.length && user.globalRole !== "PLATFORM_ADMIN") redirectPath = "/vendedor";
 
   useEffect(() => {
-    if (!isLoading && !isAuthenticated) {
-      router.replace("/login");
-    }
-  }, [isLoading, isAuthenticated, router]);
+    if (!isLoading && redirectPath) router.replace(redirectPath);
+  }, [isLoading, redirectPath, router]);
 
   const handleLogout = async () => {
     setIsLoggingOut(true);
@@ -53,7 +56,7 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
     );
   }
 
-  if (!isAuthenticated) {
+  if (redirectPath) {
     return null;
   }
 
@@ -102,6 +105,7 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
                 );
               })}
               {user?.globalRole === "PLATFORM_ADMIN" && <Link href="/admin" className="rounded-lg px-3 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-50 dark:text-emerald-300 dark:hover:bg-emerald-950/40">Administración</Link>}
+              {hasSellerBusiness && <Link href="/vendedor" className="rounded-lg px-3 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-50 dark:text-emerald-300 dark:hover:bg-emerald-950/40">Catálogo de vendedor</Link>}
             </nav>
 
             {/* Right: User Profile & Logout */}
@@ -171,6 +175,11 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
             {user?.globalRole === "PLATFORM_ADMIN" && (
               <Link href="/admin" className="block rounded-xl px-3 py-2 text-sm font-semibold text-emerald-700 hover:bg-emerald-50 dark:text-emerald-300 dark:hover:bg-emerald-950/40">
                 Administración
+              </Link>
+            )}
+            {hasSellerBusiness && (
+              <Link href="/vendedor" onClick={() => setIsMobileMenuOpen(false)} className="block rounded-xl px-3 py-2 text-sm font-semibold text-emerald-700 hover:bg-emerald-50 dark:text-emerald-300 dark:hover:bg-emerald-950/40">
+                Catálogo de vendedor
               </Link>
             )}
           </div>

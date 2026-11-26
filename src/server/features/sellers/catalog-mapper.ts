@@ -1,0 +1,14 @@
+import "server-only";
+import type { CatalogProduct } from "@/features/sellers/catalog-types";
+import type { ProductRow } from "./catalog-repository";
+
+export function mapProduct({ currentPrice, ...product }: ProductRow): CatalogProduct {
+  return {
+    ...product,
+    currentPrice: currentPrice && {
+      ...currentPrice,
+      unitPrice: currentPrice.unitPrice.toString(),
+      packageQuantity: currentPrice.packageQuantity.toString(),
+    },
+  };
+}

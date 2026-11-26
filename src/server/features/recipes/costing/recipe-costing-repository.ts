@@ -102,7 +102,7 @@ export async function findRecipeForCosting(
      JOIN ingredients i ON i.id = ri.ingredient_id
      JOIN units ru ON ru.id = ri.unit_id
      JOIN units pu ON pu.id = i.purchase_unit_id
-     WHERE ri.recipe_id = $1 AND i.archived_at IS NULL
+     WHERE ri.recipe_id = $1
      ORDER BY ri.created_at, ri.id`,
     [recipeId],
   );
@@ -162,7 +162,7 @@ export async function findLatestConfirmedPurchasesForIngredients(
      JOIN units u ON u.id = pl.unit_id
      WHERE pl.ingredient_id = ANY($1::uuid[])
        AND p.status = 'CONFIRMED'
-     ORDER BY pl.ingredient_id, p.purchase_date DESC, p.created_at DESC`,
+     ORDER BY pl.ingredient_id, p.purchase_date DESC, p.created_at DESC, p.id DESC, pl.id DESC`,
     [ingredientIds],
   );
   return result.rows;

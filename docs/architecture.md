@@ -61,3 +61,5 @@ Los clientes HTTP proporcionan una base tipada para integrar pantallas futuras; 
 ## Verificaciones de cambios
 
 Tras cualquier movimiento de código, comprobar referencias con `rg`, ejecutar `npx tsc --noEmit`, `npm run lint`, `npm test -- --reporter=dot` y `npm run build`. `npx prisma validate` verifica solo el schema global; las comprobaciones de la base remota requieren conectividad y no forman parte de una reorganización frontend/backend. Nunca ejecutar migraciones de Supabase como parte de este trabajo.
+
+El panel de plataforma, la selección de espacio y el catálogo de vendedores tienen rutas web propias. El catálogo global usa Route Handler, servicio, repositorio Prisma y mapper. Las mutaciones de ofertas del restaurante conservan esa separación y validan las referencias al catálogo global mediante consultas parametrizadas en la misma transacción del restaurante. El diagrama y la matriz de soporte están en [Base de datos](database.md#stabilization-audit).

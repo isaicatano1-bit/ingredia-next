@@ -58,7 +58,14 @@ export async function getIngredient(tenant: AuthorizedTenant,id: string) {
 export async function updateIngredient(tenant: AuthorizedTenant,id: string,input: {name?:string;purchaseUnitId?:string}) {
   requireManager(tenant);
   return withTenantClient(tenant,async(client)=>{
-    if(input.purchaseUnitId&&!await repository.findPurchaseUnit(client,input.purchaseUnitId)) throw new AppError("Measurement unit not found.",422,"INVALID_UNIT");
+    if (input.purchaseUnitId) {
+      if (!await repository.findPurchaseUnit(client,input.purchaseUnitId)) throw new AppError("Measurement unit not found.",422,"INVALID_UNIT");
+      const change = await repository.lockIngredientUnitChange(client, id, input.purchaseUnitId);
+      if (!change) throw new AppError("Ingredient not found.",404,"NOT_FOUND");
+      if (!change.same_type && await repository.ingredientHasUnitReferences(client, id)) {
+        throw new AppError("An ingredient referenced by recipes or supplier offers must keep its measurement type.",409,"INCOMPATIBLE_UNIT");
+      }
+    }
     if(!await repository.updateIngredient(client,id,input)) throw new AppError("Ingredient not found.",404,"NOT_FOUND");
     return load(client,id);
   });

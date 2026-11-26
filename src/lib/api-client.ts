@@ -26,7 +26,7 @@ export async function apiRequest<T>(
     options.tenantId ??
     (typeof window !== "undefined" ? localStorage.getItem("ingredia_tenant_id") : null);
   if (activeTenantId) headers.set("x-tenant-id", activeTenantId);
-  if (options.body !== undefined && !headers.has("Content-Type")) {
+  if (options.body !== undefined && !(options.body instanceof FormData) && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
 

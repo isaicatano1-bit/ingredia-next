@@ -1,5 +1,5 @@
 import "server-only";
-import type { PurchaseDto, PurchaseStatus } from "./purchase-types";
+import type { PurchaseCatalogSnapshot, PurchaseDto, PurchaseStatus } from "./purchase-types";
 
 export type PurchaseHeaderRow = {
   id: string; supplier_id: string; supplier_name: string; purchase_date: Date;
@@ -9,7 +9,7 @@ export type PurchaseHeaderRow = {
 export type PurchaseLineRow = {
   id: string; ingredient_id: string; ingredient_name: string; quantity: string;
   unit_id: string; unit_name: string; unit_abbreviation: string;
-  unit_price: string; line_total: string;
+  unit_price: string; line_total: string; catalog_snapshot?: PurchaseCatalogSnapshot | null;
 };
 
 export function mapPurchase(header: PurchaseHeaderRow, lines: PurchaseLineRow[]): PurchaseDto {
@@ -29,6 +29,7 @@ export function mapPurchase(header: PurchaseHeaderRow, lines: PurchaseLineRow[])
       unit: { id: line.unit_id, name: line.unit_name, abbreviation: line.unit_abbreviation },
       unitPrice: line.unit_price,
       lineTotal: line.line_total,
+      catalogSnapshot: line.catalog_snapshot ?? null,
     })),
     createdAt: header.created_at.toISOString(),
     updatedAt: header.updated_at.toISOString(),

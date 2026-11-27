@@ -10,7 +10,7 @@ vi.mock("@/server/config/env", () => ({ env }));
 vi.mock("@/server/database/prisma", () => ({ prisma: {} }));
 
 import { failure } from "@/server/api/responses/json";
-import { assertSameOrigin, sessionCookie } from "@/server/auth/session";
+import { assertSameOrigin, assertSessionConfiguration, sessionCookie } from "@/server/auth/session";
 import { getClientIp } from "@/server/security/client-ip";
 
 describe("production request boundary", () => {
@@ -22,6 +22,7 @@ describe("production request boundary", () => {
     env.NODE_ENV = "production";
     env.APP_BASE_URL = "https://ingredia.example.com";
     env.TRUST_PROXY_IP_HEADER = "0";
+    env.JWT_SECRET = "integration-session-test-only-secret-32";
   });
   afterEach(() => vi.restoreAllMocks());
 
@@ -36,6 +37,16 @@ describe("production request boundary", () => {
     (value) => {
       env.APP_BASE_URL = value;
       expect(() => assertSameOrigin(internal({ Origin: "http://127.0.0.1:3000" }))).toThrow(
+        expect.objectContaining({ status: 503, code: "SECURITY_CONFIGURATION_ERROR" }),
+      );
+    },
+  );
+
+  it.each(["", "too-short", "replace-with-at-least-32-random-characters"])(
+    "fails closed for an invalid production session secret",
+    (secret) => {
+      env.JWT_SECRET = secret;
+      expect(() => assertSessionConfiguration()).toThrow(
         expect.objectContaining({ status: 503, code: "SECURITY_CONFIGURATION_ERROR" }),
       );
     },

@@ -6,7 +6,7 @@ const envSchema = z.object({
   DATABASE_URL: z.string().url().optional(),
   DIRECT_URL: z.string().url().optional(),
   TENANT_PROVISIONING_DATABASE_URL: z.string().url().optional(),
-  JWT_SECRET: z.string().min(32).optional(),
+  JWT_SECRET: z.string().optional(),
   RATE_LIMIT_REDIS_URL: z.string().url().optional(),
   APP_BASE_URL: z.string().optional(),
   EMAIL_FROM: z.string().email().default("noreply@ingredia.com"),

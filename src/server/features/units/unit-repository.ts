@@ -1,4 +1,5 @@
 import "server-only";
+import { standardUnitFactor } from "./unit-conversion";
 import { AppError } from "@/server/api/errors/app-error";
 import { withTenantClient } from "@/server/database/tenant-pool";
 import type { TenantContext } from "@/server/tenancy/tenant-context";
@@ -38,6 +39,22 @@ export async function getUnit(tenant: TenantContext, id: string): Promise<Unit> 
 
 export async function updateUnit(tenant: TenantContext, id: string, input: { name?: string; abbreviation?: string }): Promise<Unit> {
   return withTenantClient(tenant, async (client) => {
+    const current = await client.query<UnitRow>(`SELECT ${columns} FROM units WHERE id=$1 FOR UPDATE`, [id]);
+    if (!current.rows[0]) throw new AppError("Unit not found.", 404, "NOT_FOUND");
+    const before = toUnit(current.rows[0]);
+    const after = { ...before, ...input };
+    if (standardUnitFactor(before)?.toString() !== standardUnitFactor(after)?.toString()) {
+      const references = await client.query<{ in_use: boolean }>(`SELECT
+        EXISTS (SELECT 1 FROM ingredients WHERE purchase_unit_id=$1 OR consumption_unit_id=$1)
+        OR EXISTS (SELECT 1 FROM ingredient_conversions WHERE unit_id=$1)
+        OR EXISTS (SELECT 1 FROM recipe_ingredients WHERE unit_id=$1)
+        OR EXISTS (SELECT 1 FROM recipes WHERE yield_unit_id=$1)
+        OR EXISTS (SELECT 1 FROM supplier_ingredients WHERE purchase_unit_id=$1)
+        OR EXISTS (SELECT 1 FROM purchase_lines WHERE unit_id=$1) AS in_use`, [id]);
+      if (references.rows[0].in_use) {
+        throw new AppError("Create a new unit when changing the conversion of a unit in use.", 409, "UNIT_IN_USE");
+      }
+    }
     const result = await client.query<UnitRow>(
       `UPDATE units SET name=COALESCE($2,name),abbreviation=COALESCE($3,abbreviation) WHERE id=$1 RETURNING ${columns}`,
       [id, input.name ?? null, input.abbreviation ?? null]);

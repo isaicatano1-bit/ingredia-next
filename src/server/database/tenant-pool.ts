@@ -2,7 +2,7 @@ import "server-only";
 import { Pool, type PoolClient } from "pg";
 import { env } from "@/server/config/env";
 import { assertTenantSchema, schemaForTenantId, type TenantContext } from "@/server/tenancy/tenant-context";
-import { pgConnectionString } from "./pg-connection";
+import { pgConnectionString } from "./pg-connection.mjs";
 
 let pool: Pool | undefined;
 

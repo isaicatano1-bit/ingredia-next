@@ -1,5 +1,6 @@
 import "server-only";
 import type { PoolClient } from "pg";
+import type { MeasurementType } from "@/features/units/types/unit";
 import type { SupplierIngredientInput } from "./supplier-ingredient-types";
 import type { SupplierIngredientRow } from "./supplier-ingredient-mapper";
 
@@ -10,18 +11,17 @@ const SELECT_FIELDS = `si.id,si.supplier_id,si.ingredient_id,si.supplier_product
 const SELECT_FROM = `FROM supplier_ingredients si JOIN units u ON u.id=si.purchase_unit_id`;
 
 export async function findSupplierIngredientReferences(client: PoolClient, supplierId: string, ingredientId: string, unitId: string) {
-  return client.query<{ global_supplier_id: string | null; measurement_type: string; ingredient_measurement_type: string }>(
-    `SELECT s.global_supplier_id,u.measurement_type,i_u.measurement_type AS ingredient_measurement_type
+  return client.query<{ global_supplier_id: string | null }>(
+    `SELECT s.global_supplier_id
      FROM suppliers s CROSS JOIN ingredients i JOIN units u ON u.id=$3
-     JOIN units i_u ON i_u.id=i.purchase_unit_id
-     WHERE s.id=$1 AND s.archived_at IS NULL AND i.id=$2 AND i.archived_at IS NULL FOR SHARE OF s,i`,
+     WHERE s.id=$1 AND s.archived_at IS NULL AND i.id=$2 AND i.archived_at IS NULL FOR SHARE OF s,i,u`,
     [supplierId, ingredientId, unitId],
   );
 }
 
 export async function findActiveCatalogItem(client: PoolClient, id: string, profileId: string) {
-  const result = await client.query<{ measurement_type: string }>(
-    `SELECT item.measurement_type FROM public.supplier_catalog_items item
+  const result = await client.query<{ measurement_type: MeasurementType; base_unit: string }>(
+    `SELECT item.measurement_type,item.base_unit FROM public.supplier_catalog_items item
      JOIN public.supplier_profiles profile ON profile.id=item.supplier_profile_id
      WHERE item.id=$1 AND profile.id=$2 AND item.archived_at IS NULL AND profile.archived_at IS NULL
      FOR SHARE OF item,profile`,
@@ -36,7 +36,7 @@ export async function listSupplierIngredients(client: PoolClient, options: { lim
     client.query<SupplierIngredientRow>(
       `SELECT ${SELECT_FIELDS} ${SELECT_FROM}
        WHERE ($1::uuid IS NULL OR si.supplier_id=$1) AND ($2::uuid IS NULL OR si.ingredient_id=$2)
-       ORDER BY si.created_at DESC LIMIT $3 OFFSET $4`, values,
+       ORDER BY si.created_at DESC,si.id LIMIT $3 OFFSET $4`, values,
     ),
     client.query<{ total: string }>(
       `SELECT count(*)::text AS total FROM supplier_ingredients si

@@ -22,7 +22,8 @@ export function configuredAppOrigin(): URL | null {
 
 export function assertSessionConfiguration(): void {
   configuredAppOrigin();
-  if (!env.JWT_SECRET || env.JWT_SECRET.length < 32) {
+  if (!env.JWT_SECRET || env.JWT_SECRET.trim().length < 32
+      || (env.NODE_ENV === "production" && env.JWT_SECRET.startsWith("replace-with-"))) {
     throw new AppError("Session configuration is unavailable.", 503, "SECURITY_CONFIGURATION_ERROR");
   }
 }
@@ -32,13 +33,13 @@ function key(): Uint8Array {
   return new TextEncoder().encode(env.JWT_SECRET);
 }
 
-export async function issueSession(userId: string, sessionVersion = 1): Promise<string> {
+export async function issueSession(userId: string, sessionVersion = 1, sessionId: string = randomUUID()): Promise<string> {
   return new SignJWT({ sv: sessionVersion })
     .setProtectedHeader({ alg: "HS256" })
     .setSubject(userId)
     .setIssuer(issuer)
     .setAudience(audience)
-    .setJti(randomUUID())
+    .setJti(sessionId)
     .setIssuedAt()
     .setExpirationTime(`${SESSION_SECONDS}s`)
     .sign(key());
@@ -111,7 +112,10 @@ export async function revokeSession(token: string): Promise<void> {
   }
   if (!payload.sub || !payload.jti || !payload.exp) return;
   try {
-    await prisma.revokedSession.create({ data: { tokenId: payload.jti, userId: payload.sub, expiresAt: new Date(payload.exp * 1000) } });
+    await prisma.revokedSession.create({ data: {
+        tokenId: payload.jti, userId: payload.sub,
+        expiresAt: new Date(Math.max(payload.exp * 1000, Date.now() + SESSION_SECONDS * 1000)),
+      } });
   } catch (error) {
     if (!(typeof error === "object" && error !== null && "code" in error && error.code === "P2002")) throw error;
   }

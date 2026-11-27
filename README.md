@@ -48,7 +48,7 @@ npm run db:generate
 npm run db:migrate
 ```
 
-> **Nota sobre migraciones:** `npm run db:migrate` ejecuta `prisma migrate deploy` y aplica las migraciones compartidas del esquema `public`, incluidas `0008_seller_onboarding` y `0009_catalog_lookup`. Las migraciones de inquilinos (`prisma/tenant-migrations/`) se aplican de forma aislada y automática cuando se aprueba y aprovisiona un restaurante.
+> **Nota sobre migraciones:** `npm run db:migrate` ejecuta `prisma migrate deploy` y aplica las migraciones compartidas del esquema `public`, incluidas `0008_seller_onboarding` y `0009_catalog_lookup`. Las migraciones de inquilinos (`prisma/tenant-migrations/`) se aplican de forma aislada al aprovisionar un restaurante. Para actualizar restaurantes existentes, ejecuta `npm run db:migrate:tenants -- --all` con las credenciales de aprovisionamiento del entorno.
 
 ### Paso 4: Iniciar el servidor de desarrollo
 Arranca Next.js en modo desarrollo:
@@ -63,7 +63,7 @@ La aplicación estará disponible en [http://localhost:3000](http://localhost:30
 
 ## Producción en AWS EC2
 
-Para actualizar EC2, configura HTTPS en Nginx y usa el perfil PM2 de la copia activa del repositorio. Establece `APP_BASE_URL` con el origen público exacto y verifica el estado de las migraciones antes de reiniciar. Consulta [el procedimiento de EC2](docs/ec2-production.md) para las variables, la CA de RDS, la plantilla del proxy, los comandos seguros y la verificación de registro. El [inventario de API](docs/backend-audit.md#auditoría-de-api-y-producción-en-ec2) registra la cobertura local y los bloqueos actuales de producción.
+El despliegue requiere HTTPS en Nginx, el origen público exacto en `APP_BASE_URL`, TLS de PostgreSQL y ledgers global y tenant al día. El procedimiento incluye los comandos de verificación, migración y rollback. [Runbook de EC2](docs/ec2-production.md) · [Auditoría del lanzamiento e inventario de API](docs/restaurant-release-audit.md)
 
 ## 3. Flujo de Trabajo y Comandos Habituales
 
@@ -76,6 +76,8 @@ Para actualizar EC2, configura HTTPS en Nginx y usa el perfil PM2 de la copia ac
 | `npm test` | Ejecuta las pruebas unitarias y de integración con Vitest. |
 | `npm run db:generate` | Regenera el cliente `@prisma/client` tras cambios en `prisma/schema.prisma`. |
 | `npm run db:migrate` | Aplica migraciones globales pendientes al esquema `public`. |
+| `npm run db:migrate:tenants -- --all` | Aplica migraciones pendientes a los esquemas de restaurantes existentes. |
+| `npm run db:migrate:tenants -- --status --all` | Comprueba el ledger de cada restaurante sin escribir. Devuelve un error si hay versiones pendientes o inconsistentes. |
 | `npm run db:seed` | Crea el administrador de plataforma con la contraseña de `ADMIN_SEED_PASSWORD`. |
 
 ### Ejecución de Pruebas de Integración con Base de Datos
@@ -111,8 +113,11 @@ Para probar y verificar los flujos de la aplicación de extremo a extremo:
 
 Consulta [`docs/admin.md`](docs/admin.md) para el ciclo de aprobación y el procedimiento seguro para asignar al primer administrador.
 
-### 4.3 Flujo Operativo de la API Backend (v1)
-Actualmente, las operaciones del restaurante están expuestas en los endpoints de la API v1. Todas las peticiones a endpoints de negocio requieren:
+### 4.3 Operación desde el panel del restaurante
+Selecciona tu restaurante en `/dashboard`. Desde **Mercado** puedes comparar precios normalizados y vincular productos a ingredientes. Registra y confirma una compra en **Compras**, crea un lote con su rendimiento y sus porciones en **Recetas y costeo**, y publica el plato con su precio de venta en **Menú**. Las cotizaciones se recalculan con precios vigentes y las compras confirmadas y los costeos guardados conservan sus valores históricos. [Flujo, reglas, endpoints y actualización de entornos](docs/restaurant-operations.md)
+
+### 4.4 Flujo Operativo de la API Backend (v1)
+Las operaciones del restaurante también están disponibles mediante la API v1. Todas las peticiones a endpoints de negocio requieren:
 - La cookie de sesión emitida tras el login.
 - La cabecera `x-tenant-id` con el UUID de tu restaurante activo.
 - Cabecera `Origin: http://localhost:3000` en peticiones de escritura (POST, PATCH, PUT, DELETE).

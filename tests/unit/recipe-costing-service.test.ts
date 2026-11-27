@@ -4,7 +4,7 @@ import * as repository from "@/server/features/recipes/costing/recipe-costing-re
 import type { AuthorizedTenant } from "@/server/auth/authorization";
 
 vi.mock("@/server/database/tenant-pool", () => ({
-  withTenantClient: vi.fn(async (_tenant, callback) => callback({})),
+  withTenantClient: vi.fn(async (_tenant, callback) => callback({ query: vi.fn() })),
 }));
 
 vi.mock("@/server/features/recipes/costing/recipe-costing-repository");

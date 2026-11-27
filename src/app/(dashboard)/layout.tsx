@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { Suspense, useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useAuth } from "@/features/auth/context/auth-context";
+import { sections } from "@/features/restaurant/sections";
 import { TenantSelector } from "@/features/auth/components/tenant-selector";
 
 const NAV_ITEMS = [
@@ -11,7 +12,13 @@ const NAV_ITEMS = [
 ];
 
 export default function DashboardLayout({ children }: { children: ReactNode }) {
-  const { user, tenants, isLoading, logout } = useAuth();
+  return <Suspense fallback={<p role="status" className="p-8">Cargando restaurante…</p>}>
+    <DashboardShell>{children}</DashboardShell>
+  </Suspense>;
+}
+
+function DashboardShell({ children }: { children: ReactNode }) {
+  const { user, tenants, isLoading, logout, activeTenant } = useAuth();
   const router = useRouter();
   const pathname = usePathname();
   const [isLoggingOut, setIsLoggingOut] = useState(false);
@@ -83,7 +90,7 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
 
             {/* Desktop Navigation Links */}
             <nav className="hidden md:flex items-center gap-1">
-              {NAV_ITEMS.map((item) => {
+              {!activeTenant && NAV_ITEMS.map((item) => {
                 const isActive = pathname === item.href;
                 return (
                   <Link
@@ -150,7 +157,7 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
                 {user?.email}
               </p>
             </div>
-            {NAV_ITEMS.map((item) => {
+            {!activeTenant && NAV_ITEMS.map((item) => {
               const isActive = pathname === item.href;
               return (
                 <Link
@@ -181,6 +188,17 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
           </div>
         )}
       </header>
+
+      {activeTenant && <nav aria-label="Restaurante" className="border-b border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900">
+        <div className="mx-auto flex max-w-7xl gap-2 overflow-x-auto px-4 sm:px-6 lg:px-8">
+          {[{ id: "", label: "Resumen" }, ...sections].map(({ id, label }) => {
+            const href = id ? `/dashboard/${id}` : "/dashboard";
+            const active = pathname === href;
+            return <Link key={href} href={href} aria-current={active ? "page" : undefined}
+              className={`shrink-0 border-b-2 px-3 py-3 text-sm font-semibold ${active ? "border-emerald-600 text-emerald-800 dark:text-emerald-300" : "border-transparent text-zinc-600 hover:text-emerald-700 dark:text-zinc-300"}`}>{label}</Link>;
+          })}
+        </div>
+      </nav>}
 
       {/* Main Content */}
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8">

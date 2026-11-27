@@ -76,6 +76,32 @@ describe("Authentication API Endpoints and Security", () => {
       expect(response.headers.get("Set-Cookie")).toContain("ingredia_session=");
     });
 
+    it.each(["P2022", "42P01", "DEPTH_ZERO_SELF_SIGNED_CERT"])(
+      "reports a dependency failure for %s without disclosing the database error",
+      async (code) => {
+        const { POST } = await import("@/app/api/v1/auth/login/route");
+        const { enforceRateLimit } = await import("@/server/security/rate-limit");
+        const problem = Object.assign(new Error("driver detail must stay private"), { code });
+        if (code === "P2022") fakePrisma.user.findUnique.mockRejectedValueOnce(problem);
+        else vi.mocked(enforceRateLimit).mockRejectedValueOnce(problem);
+        const log = vi.spyOn(console, "error").mockImplementation(() => {});
+        try {
+          const response = await POST(new Request("http://localhost:3000/api/v1/auth/login", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Origin: "http://localhost:3000" },
+            body: JSON.stringify({ email: "chef@example.com", password: "test-password" }),
+          }));
+          expect(response.status).toBe(503);
+          const body = await response.json();
+          expect(body.error).toMatchObject({ code: "DEPENDENCY_UNAVAILABLE", requestId: expect.any(String) });
+          expect(JSON.stringify(body)).not.toContain("driver detail");
+          expect(JSON.parse(log.mock.calls[0][0])).toMatchObject({ code, routeGroup: "auth", requestId: body.error.requestId });
+        } finally {
+          log.mockRestore();
+        }
+      },
+    );
+
     it("rejects invalid password with generic 401 INVALID_CREDENTIALS", async () => {
       const { POST } = await import("@/app/api/v1/auth/login/route");
       const { hashPassword } = await import("@/server/security/password");

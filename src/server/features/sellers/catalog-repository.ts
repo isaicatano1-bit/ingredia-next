@@ -13,6 +13,7 @@ export const productSelect = {
   currentPrice: {
     select: { unitPrice: true, currencyCode: true, packageQuantity: true, packageUnit: true },
   },
+  availability: { select: { status: true } },
   images: { orderBy: { position: "asc" }, select: { id: true } },
 } satisfies Prisma.SupplierCatalogItemSelect;
 

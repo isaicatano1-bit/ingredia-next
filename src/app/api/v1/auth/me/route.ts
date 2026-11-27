@@ -38,7 +38,7 @@ export async function GET(request: Request): Promise<Response> {
       try {
         const details = await readSessionDetails(token);
         if (shouldRefreshSession(details.exp)) {
-          const freshToken = await issueSession(user.id, user.sessionVersion);
+          const freshToken = await issueSession(user.id, user.sessionVersion, details.jti);
           response.headers.append("Set-Cookie", sessionCookie(freshToken));
         }
       } catch {

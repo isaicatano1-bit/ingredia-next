@@ -48,15 +48,15 @@ Se preservan las cookies `httpOnly`, la autorización por membresía/rol, las tr
 
 | Dominio | API de servidor | UI conectada |
 |---|---|---|
-| Autenticación | Registro, login, logout y usuario actual | No |
-| Unidades | CRUD | No |
-| Ingredientes | CRUD | No |
-| Proveedores | CRUD | No |
-| Proveedor-insumo | CRUD | No |
-| Recetas | CRUD | No |
-| Compras | Borradores, líneas, listado y confirmación | No |
+| Autenticación | Registro, login, logout y usuario actual | Registro, acceso, verificación y recuperación |
+| Mercado | Proveedores, catálogo, fotos y asociaciones | Búsqueda, filtros, detalle y comparación |
+| Ingredientes y unidades | CRUD, conversiones y precios históricos | Unidades, ingredientes, conversiones y rendimiento |
+| Proveedores y ofertas | CRUD | Vínculos de catálogo y cotizaciones manuales |
+| Compras | Borradores, líneas, listado y confirmación | Registro, edición y consulta de historial |
+| Recetas | CRUD, costeo y snapshots | Recetas, cálculo de porciones y simulación |
+| Menú | CRUD y publicación | Precios, publicación y costeo histórico |
 
-Los clientes HTTP proporcionan una base tipada para integrar pantallas futuras; no equivalen a una interfaz ya implementada.
+[Flujo del restaurante y contratos vigentes](restaurant-operations.md)
 
 ## Verificaciones de cambios
 

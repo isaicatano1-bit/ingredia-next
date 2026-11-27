@@ -4,11 +4,16 @@ import { randomUUID } from "node:crypto";
 import { unstable_rethrow } from "next/navigation";
 
 const routeGroups = new Set([
-  "admin", "auth", "health", "ingredients", "purchases", "recipes", "seller",
+  "admin", "auth", "dashboard", "health", "ingredients", "marketplace", "menu", "purchases", "recipes", "seller",
   "supplier-ingredients", "suppliers", "tenant-requests", "tenants", "units",
 ]);
-const networkErrors = new Set(["ECONNREFUSED", "ECONNRESET", "ETIMEDOUT", "ENOTFOUND", "SELF_SIGNED_CERT_IN_CHAIN"]);
-const unavailable = new Set(["P1000", "P1001", "P1002", "P1011", "P1017", "P2024", "57P03", "53300"]);
+const networkErrors = new Set([
+  "ECONNREFUSED", "ECONNRESET", "ETIMEDOUT", "ENOTFOUND", "SELF_SIGNED_CERT_IN_CHAIN",
+  "DEPTH_ZERO_SELF_SIGNED_CERT", "UNABLE_TO_VERIFY_LEAF_SIGNATURE", "UNABLE_TO_GET_ISSUER_CERT_LOCALLY",
+  "CERT_HAS_EXPIRED", "ERR_TLS_CERT_ALTNAME_INVALID",
+]);
+const unavailable = new Set(["P1000", "P1001", "P1002", "P1010", "P1011", "P1017", "P2024", "57P03", "53300", "42501"]);
+const schemaErrors = new Set(["P2021", "P2022", "42P01", "42703", "3F000"]);
 
 export function success<T>(data: T, status = 200): Response {
   return Response.json({ data }, { status });
@@ -46,12 +51,13 @@ export function failure(error: unknown, request?: Request): Response {
     ? errorCode
     : undefined;
   const group = request ? new URL(request.url).pathname.split("/")[3] : undefined;
-  const dependencyUnavailable = code && (unavailable.has(code) || networkErrors.has(code) || code.startsWith("08"));
+  const schemaUnavailable = code && schemaErrors.has(code);
+  const dependencyUnavailable = schemaUnavailable || (code && (unavailable.has(code) || networkErrors.has(code) || code.startsWith("08")));
   console.error(JSON.stringify({
     event: "api.unhandled_error", requestId, code,
     method: request?.method,
     routeGroup: group && routeGroups.has(group) ? group : undefined,
-    category: dependencyUnavailable ? "dependency_unavailable" : "unexpected",
+    category: schemaUnavailable ? "database_schema_unavailable" : dependencyUnavailable ? "dependency_unavailable" : "unexpected",
   }));
   return Response.json(
     { error: dependencyUnavailable

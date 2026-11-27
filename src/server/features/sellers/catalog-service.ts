@@ -52,6 +52,7 @@ export async function createProduct(supplierId: string, currencyCode: string, { 
     measurementType: catalogUnits[unit].measurementType,
     currentPrice: { create: { unitPrice: product.price, currencyCode, packageUnit: unit, packageQuantity: product.quantity } },
     images: { create: images },
+    availability: { create: { status: product.availability ?? "IN_STOCK" } },
   });
   return mapProduct(created);
 }
@@ -89,6 +90,12 @@ export async function updateProduct(
         where: { catalogItemId: id },
         update: price,
         create: { ...price, catalogItemId: id, currencyCode: defaultCurrency, packageUnit: current.baseUnit },
+      });
+    }
+    if (product.availability) {
+      const status = product.availability;
+      await tx.supplierAvailability.upsert({
+        where: { catalogItemId: id }, update: { status }, create: { catalogItemId: id, status },
       });
     }
     if (images.length || product.removePhotos) {

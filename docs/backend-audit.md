@@ -1,5 +1,7 @@
 # Auditoría del backend Ingredia
 
+La [auditoría de lanzamiento del 27 de noviembre de 2026](restaurant-release-audit.md) contiene el inventario más reciente, con los 80 métodos de API y los cambios posteriores al módulo de restaurante. Los resultados siguientes conservan la línea base histórica.
+
 ## Auditoría de API y producción en EC2
 
 El diagnóstico de la revisión `0d2a169` está en [el procedimiento de recuperación de EC2](ec2-production.md). La causa del 403 fue el origen público malformado de la copia activa. La instancia solo tenía Nginx en HTTP y PM2 servía otra ruta distinta del checkout de CI. La conexión verificada de producción es RDS PostgreSQL 18.3 y tiene `0001`–`0004`. Faltan `0005`–`0009` y no hay tenants aprovisionados. El Supabase local es un destino diferente y su certificado no pasó la verificación desde el equipo de desarrollo.
@@ -123,7 +125,7 @@ El smoke test HTTPS sobre Nginx cubrió los 64 handlers en 40 archivos. Hay 25 r
 - `src/server/auth/auth-service.ts`
 - `src/server/auth/session.ts`
 - `src/server/config/env.ts`
-- `src/server/database/pg-connection.ts`
+- `src/server/database/pg-connection.mjs`
 - `src/server/database/tenant-pool.ts`
 - `src/server/database/tenant-provisioning.ts`
 - `src/server/security/client-ip.ts`

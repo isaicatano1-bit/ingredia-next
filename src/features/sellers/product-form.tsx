@@ -77,6 +77,16 @@ export function ProductForm({ business, product, onCancel, onSaved }: {
             Precio ({product?.currentPrice?.currencyCode ?? business.defaultCurrencyCode})
             <input name="price" defaultValue={product?.currentPrice?.unitPrice ?? ""} required inputMode="decimal" pattern={decimalPattern} maxLength={15} className={fieldClass} />
           </label>
+          <label className="text-sm font-medium">
+            Disponibilidad
+            <select name="availability" className={fieldClass} defaultValue={product?.availability ?? "IN_STOCK"}>
+              {product?.availability === "UNKNOWN" && <option value="UNKNOWN">Sin confirmar</option>}
+              <option value="IN_STOCK">Disponible</option>
+              <option value="LOW_STOCK">Pocas existencias</option>
+              <option value="OUT_OF_STOCK">Agotado</option>
+              <option value="DISCONTINUED">Descontinuado</option>
+            </select>
+          </label>
           <label className="text-sm font-medium sm:col-span-2 lg:col-span-3">
             Descripción (opcional)
             <textarea name="description" defaultValue={product?.description ?? ""} rows={3} maxLength={2000} className={fieldClass} />

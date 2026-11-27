@@ -1,8 +1,10 @@
 import "server-only";
+import { createOnce } from "@/server/database/idempotency/create-once";
 import type { PoolClient } from "pg";
 import { AppError } from "@/server/api/errors/app-error";
 import { withTenantClient } from "@/server/database/tenant-pool";
 import type { AuthorizedTenant, Role } from "@/server/auth/authorization";
+import { convertForIngredient } from "@/server/features/units/ingredient-conversion";
 import { mapRecipe } from "./recipe-mapper";
 import type { RecipeInput } from "./recipe-types";
 import * as repository from "./recipe-repository";
@@ -17,8 +19,9 @@ function requireManager(tenant: AuthorizedTenant) {
 function assertValidReferences(refs: Awaited<ReturnType<typeof repository.findRecipeReferences>>) {
   if (!refs.yieldUnitFound) throw new AppError("Yield unit not found.", 422, "INVALID_UNIT");
   for (const reference of refs.references) {
-    if (!reference.ingredientFound) throw new AppError("Recipe ingredient not found.", 422, "INVALID_INGREDIENT");
-    if (!reference.unitFound) throw new AppError("Recipe measurement unit not found.", 422, "INVALID_UNIT");
+    if (!reference.anchor) throw new AppError("Recipe ingredient not found.", 422, "INVALID_INGREDIENT");
+    if (!reference.unit) throw new AppError("Recipe measurement unit not found.", 422, "INVALID_UNIT");
+    convertForIngredient(reference.quantity, reference.unit, reference.anchor, reference.anchor, reference.rules);
   }
 }
 
@@ -28,14 +31,15 @@ async function load(client: PoolClient, id: string) {
   return mapRecipe(result.header, result.ingredients);
 }
 
-export async function createRecipe(tenant: AuthorizedTenant, input: RecipeInput) {
+export async function createRecipe(tenant: AuthorizedTenant, input: RecipeInput, key?: string) {
   requireManager(tenant);
-  return withTenantClient(tenant, async (client) => {
+  const result = await withTenantClient(tenant, (client) => createOnce(client, tenant.tenantId, "recipes.create.v1", key, input, async () => {
     assertValidReferences(await repository.findRecipeReferences(client, input));
     const id = await repository.insertRecipe(client, input);
     for (const item of input.ingredients) await repository.insertRecipeIngredient(client, id, item);
     return load(client, id);
-  });
+  }));
+  return result.data;
 }
 
 export async function replaceRecipe(tenant: AuthorizedTenant, id: string, input: RecipeInput) {
@@ -75,5 +79,6 @@ export async function archiveRecipe(tenant: AuthorizedTenant, id: string) {
   requireManager(tenant);
   await withTenantClient(tenant, async (client) => {
     if (!await repository.archiveRecipe(client, id)) throw new AppError("Recipe not found.", 404, "NOT_FOUND");
+    await repository.unpublishRecipeItems(client, id);
   });
 }

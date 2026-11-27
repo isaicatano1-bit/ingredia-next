@@ -1,69 +1,10 @@
 import "server-only";
 import { createHash } from "node:crypto";
-import { readdir, readFile } from "node:fs/promises";
-import path from "node:path";
 import { Client } from "pg";
 import { env } from "@/server/config/env";
-import { assertTenantId, assertTenantSchema, schemaForTenantId } from "@/server/tenancy/tenant-context";
-import { pgConnectionString } from "./pg-connection";
-
-type Migration = { version: string; sql: string; checksum: string };
-
-async function loadMigrations(): Promise<Migration[]> {
-  const directory = path.join(process.cwd(), "prisma", "tenant-migrations");
-  const names = (await readdir(directory)).filter((name) => /^\d+_[a-z0-9_]+\.sql$/.test(name)).sort();
-  if (names.length === 0) throw new Error("No tenant SQL migrations were found");
-  return Promise.all(names.map(async (name) => {
-    const sql = await readFile(path.join(directory, name), "utf8");
-    return {
-      version: name.slice(0, -4),
-      sql,
-      checksum: createHash("sha256").update(sql).digest("hex"),
-    };
-  }));
-}
-
-function quoteTenantSchema(schemaName: string): string {
-  return `"${assertTenantSchema(schemaName)}"`;
-}
-
-/** Must be called inside a transaction on the privileged provisioning connection. */
-async function applyMigrationsInTransaction(client: Client, schemaName: string): Promise<void> {
-  const quotedSchema = quoteTenantSchema(schemaName);
-  await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [schemaName]);
-  await client.query(`CREATE TABLE IF NOT EXISTS ${quotedSchema}."_tenant_migrations" (
-    "version" TEXT PRIMARY KEY,
-    "checksum" CHAR(64) NOT NULL,
-    "applied_at" TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
-  )`);
-  await client.query(`SET LOCAL search_path TO ${quotedSchema}, public`);
-
-  const migrations = await loadMigrations();
-  const applied = await client.query<{ version: string; checksum: string }>(
-    `SELECT version, checksum FROM ${quotedSchema}."_tenant_migrations" ORDER BY version`,
-  );
-  const appliedByVersion = new Map(applied.rows.map((row) => [row.version, row.checksum.trim()]));
-  const knownVersions = new Set(migrations.map((migration) => migration.version));
-  const unknownVersions = [...appliedByVersion.keys()].filter((version) => !knownVersions.has(version));
-  if (unknownVersions.length > 0) {
-    throw new Error(`Tenant schema has unknown migration versions: ${unknownVersions.join(", ")}`);
-  }
-
-  for (const migration of migrations) {
-    const recordedChecksum = appliedByVersion.get(migration.version);
-    if (recordedChecksum) {
-      if (recordedChecksum !== migration.checksum) {
-        throw new Error(`Tenant migration ${migration.version} was modified after it was applied`);
-      }
-      continue;
-    }
-    await client.query(migration.sql);
-    await client.query(
-      `INSERT INTO ${quotedSchema}."_tenant_migrations" (version, checksum) VALUES ($1, $2)`,
-      [migration.version, migration.checksum],
-    );
-  }
-}
+import { assertTenantId, schemaForTenantId } from "@/server/tenancy/tenant-context";
+import { applyMigrationsInTransaction, migrateExistingTenant, quoteTenantSchema } from "./tenant-migrations.mjs";
+import { pgConnectionString } from "./pg-connection.mjs";
 
 function adminConnectionString(): string {
   const connectionString = env.TENANT_PROVISIONING_DATABASE_URL ?? env.DIRECT_URL;
@@ -75,32 +16,10 @@ function adminConnectionString(): string {
 
 /** Apply pending migrations to exactly the tenant identified by a validated internal UUID. */
 export async function migrateTenantSchema(tenantIdInput: string): Promise<void> {
-  const tenantId = assertTenantId(tenantIdInput);
-  const schemaName = schemaForTenantId(tenantId);
-  const quotedSchema = quoteTenantSchema(schemaName);
   const client = new Client({ connectionString: adminConnectionString(), connectionTimeoutMillis: 5000 });
   await client.connect();
   try {
-    await client.query("BEGIN");
-    const tenant = await client.query<{ schema_name: string }>(
-      "SELECT schema_name FROM public.tenants WHERE id = $1",
-      [tenantId],
-    );
-    if (!tenant.rowCount) throw new Error("Tenant does not exist");
-    if (tenant.rows[0].schema_name !== schemaName) {
-      throw new Error("Stored tenant schema does not match its internally derived schema name");
-    }
-    const exists = await client.query<{ schema_name: string | null }>(
-      "SELECT schema_name FROM information_schema.schemata WHERE schema_name = $1",
-      [schemaName],
-    );
-    if (!exists.rowCount) throw new Error(`Tenant schema ${schemaName} does not exist`);
-    await client.query(`SET LOCAL search_path TO ${quotedSchema}, public`);
-    await applyMigrationsInTransaction(client, schemaName);
-    await client.query("COMMIT");
-  } catch (error) {
-    await client.query("ROLLBACK");
-    throw error;
+    await migrateExistingTenant(client, tenantIdInput);
   } finally {
     await client.end();
   }

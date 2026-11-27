@@ -1,8 +1,10 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createHash, randomUUID } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { Client } from "pg";
+import { pgConnectionString } from "../../src/server/database/pg-connection.mjs";
+import { getTenantMigrationStatus } from "../../src/server/database/tenant-migrations.mjs";
 
 const connectionString = process.env.INGREDIA_TEST_DATABASE_URL;
 let enabled = false;
@@ -25,7 +27,7 @@ describe.skipIf(!enabled)("tenant database migrations (isolated local *_test dat
     const provisioning = await import("../../src/server/database/tenant-provisioning");
     provisionTenant = provisioning.provisionTenant;
     migrateTenantSchema = provisioning.migrateTenantSchema;
-    client = new Client({ connectionString });
+    client = new Client({ connectionString: pgConnectionString(connectionString) });
     await client.connect();
     const prerequisites = await client.query(
       "SELECT to_regclass('public.users') AS users, to_regclass('public.tenants') AS tenants, to_regclass('public.memberships') AS memberships, to_regclass('public.idempotency_records') AS idempotency, to_regclass('public.tenant_provisioning_requests') AS provisioning_requests",
@@ -81,7 +83,7 @@ describe.skipIf(!enabled)("tenant database migrations (isolated local *_test dat
     );
     expect(new Set(tables.rows.map((row) => row.table_name))).toEqual(new Set([
       "_tenant_migrations", "ingredients", "units", "suppliers", "supplier_ingredients",
-      "recipes", "recipe_ingredients", "purchases", "purchase_lines", "menu_items", "price_proposals",
+      "recipes", "recipe_ingredients", "purchases", "purchase_lines", "menu_items", "price_proposals", "ingredient_conversions", "recipe_cost_snapshots",
     ]));
     const membership = await client.query(
       "SELECT role FROM public.memberships WHERE user_id = $1 AND tenant_id = $2",
@@ -158,6 +160,57 @@ describe.skipIf(!enabled)("tenant database migrations (isolated local *_test dat
     expect(migratedIngredient.rows[0]).toEqual({ unit: "kg", measurement_type: "MASS" });
   });
 
+  it("upgrades a populated version 004 tenant and verifies the ledger without writing", async () => {
+    const tenantId = randomUUID();
+    const schemaName = `tenant_${tenantId.replaceAll("-", "")}`;
+    const schema = `"${schemaName}"`;
+    const directory = path.join(process.cwd(), "prisma", "tenant-migrations");
+    const versions = (await readdir(directory)).filter((name) => /^00[1-4]_.*\.sql$/.test(name)).sort();
+    let purchaseId: string;
+    let recipeId: string;
+    await client.query("BEGIN");
+    try {
+      await client.query("INSERT INTO public.tenants (id,name,schema_name) VALUES ($1,'Legacy bakery',$2)", [tenantId, schemaName]);
+      await client.query(`CREATE SCHEMA ${schema}`);
+      await client.query(`SET LOCAL search_path TO ${schema}, public`);
+      await client.query("CREATE TABLE _tenant_migrations(version text PRIMARY KEY,checksum char(64),applied_at timestamptz DEFAULT now())");
+      for (const file of versions) {
+        const sql = await readFile(path.join(directory, file), "utf8");
+        await client.query(sql);
+        await client.query("INSERT INTO _tenant_migrations(version,checksum) VALUES ($1,$2)", [
+          file.slice(0, -4), createHash("sha256").update(sql).digest("hex"),
+        ]);
+      }
+      const unit = (await client.query("INSERT INTO units(name,abbreviation,measurement_type) VALUES ('Kilogram','kg','MASS') RETURNING id")).rows[0].id;
+      const flour = (await client.query("INSERT INTO ingredients(name,purchase_unit_id) VALUES ('Bread flour',$1) RETURNING id", [unit])).rows[0].id;
+      const supplier = (await client.query("INSERT INTO suppliers(name) VALUES ('Local mill') RETURNING id")).rows[0].id;
+      purchaseId = (await client.query("INSERT INTO purchases(supplier_id,purchase_date,currency_code) VALUES ($1,now(),'USD') RETURNING id", [supplier])).rows[0].id;
+      await client.query("INSERT INTO purchase_lines(purchase_id,ingredient_id,quantity,unit_id,unit_price) VALUES ($1,$2,3.125,$3,2.3759)",
+        [purchaseId, flour, unit]);
+      await client.query("UPDATE purchases SET status='CONFIRMED' WHERE id=$1", [purchaseId]);
+      recipeId = (await client.query("INSERT INTO recipes(name,yield_quantity,yield_unit_id) VALUES ('Sourdough',3,$1) RETURNING id", [unit])).rows[0].id;
+      await client.query("INSERT INTO recipe_ingredients(recipe_id,ingredient_id,quantity,unit_id) VALUES ($1,$2,2,$3)", [recipeId, flour, unit]);
+      await client.query("INSERT INTO menu_items(recipe_id,name,sale_price,currency_code,is_published) VALUES ($1,'Country loaf',6.25,'USD',true)", [recipeId]);
+      await client.query("COMMIT");
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    }
+    createdTenants.push({ tenantId, schemaName });
+    expect(await getTenantMigrationStatus(client, tenantId)).toEqual(["005_restaurant_operations", "006_purchase_history_guards"]);
+    expect((await client.query(`SELECT count(*)::int AS total FROM ${schema}._tenant_migrations`)).rows[0].total).toBe(4);
+    await Promise.all([migrateTenantSchema(tenantId), migrateTenantSchema(tenantId)]);
+    expect(await getTenantMigrationStatus(client, tenantId)).toEqual([]);
+    expect((await client.query(`SELECT quantity,unit_price,line_total,catalog_snapshot FROM ${schema}.purchase_lines WHERE purchase_id=$1`, [purchaseId])).rows[0])
+      .toEqual({ quantity: "3.1250", unit_price: "2.3759", line_total: "7.4247", catalog_snapshot: null });
+    expect((await client.query(`SELECT is_published,published_snapshot_id FROM ${schema}.menu_items WHERE recipe_id=$1`, [recipeId])).rows[0])
+      .toEqual({ is_published: true, published_snapshot_id: null });
+    expect((await client.query(`SELECT portion_count FROM ${schema}.recipes WHERE id=$1`, [recipeId])).rows[0].portion_count).toBeNull();
+    await client.query(`DELETE FROM ${schema}._tenant_migrations WHERE version=$1`, ["004_supplier_integration"]);
+    await expect(getTenantMigrationStatus(client, tenantId)).rejects.toThrow("recorded before 004_supplier_integration");
+    await expect(migrateTenantSchema(tenantId)).rejects.toThrow("recorded before 004_supplier_integration");
+  });
+
   it("enforces tenant foreign keys, preserves purchase prices, and rejects duplicate idempotency claims", async () => {
     const tenant = createdTenants[0] ?? await createTenant("Migration test constraints");
     const schema = `"${tenant.schemaName}"`;
@@ -188,6 +241,16 @@ describe.skipIf(!enabled)("tenant database migrations (isolated local *_test dat
       `INSERT INTO ${schema}.purchases (supplier_id, purchase_date, currency_code) VALUES ($1, CURRENT_TIMESTAMP, 'USD') RETURNING id`,
       [supplier.rows[0].id],
     );
+    await expect(client.query(`UPDATE ${schema}.purchases SET status='CONFIRMED' WHERE id=$1`, [purchase.rows[0].id]))
+      .rejects.toMatchObject({ code: "23514" });
+    await expect(client.query(
+      `INSERT INTO ${schema}.purchases(supplier_id,purchase_date,currency_code,status,finalized_at)
+       VALUES ($1,now(),'USD','CONFIRMED',now())`, [supplier.rows[0].id],
+    )).rejects.toMatchObject({ code: "23514" });
+    await expect(client.query(
+      `INSERT INTO ${schema}.purchase_lines(purchase_id,ingredient_id,quantity,unit_id,unit_price)
+       VALUES ($1,$2,2,$3,'NaN')`, [purchase.rows[0].id, ingredient.rows[0].id, unit.rows[0].id],
+    )).rejects.toMatchObject({ code: "23514" });
     const line = await client.query<{ id: string; line_total: string }>(
       `INSERT INTO ${schema}.purchase_lines (purchase_id, ingredient_id, quantity, unit_id, unit_price) VALUES ($1, $2, 2, $3, 3.25) RETURNING id, line_total`,
       [purchase.rows[0].id, ingredient.rows[0].id, unit.rows[0].id],

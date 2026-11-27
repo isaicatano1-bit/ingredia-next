@@ -1,5 +1,7 @@
 # Dominio de Costeo de Recetas y Reglas de Negocio (Recipe Costing)
 
+El contrato actual añade porciones explícitas, merma, costos adicionales, cotizaciones en vivo y snapshots históricos. Consulta la [guía de operación del restaurante](restaurant-operations.md#reglas-de-precios-y-costeo). Los campos por rendimiento físico de este documento se conservan por compatibilidad.
+
 Este documento especifica formalmente el diseño, fórmulas matemáticas, reglas de selección de precios, conversiones de unidades y comportamiento del endpoint `GET /api/v1/recipes/[id]/cost`.
 
 ---

@@ -1,6 +1,5 @@
-import "server-only";
-
-export function pgConnectionString(value: string): string {
+/** @param {string} value */
+export function pgConnectionString(value) {
   const url = new URL(value);
   if (url.searchParams.get("sslaccept") === "strict" && url.searchParams.get("sslmode") === "require") {
     const ca = url.searchParams.get("sslcert");

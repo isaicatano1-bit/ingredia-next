@@ -5,6 +5,7 @@ import {
   calculateSuggestedSellingPrice,
   formatCost,
   formatMoney,
+  formatSuggestedPrice,
 } from "@/server/features/recipes/costing/recipe-costing-calculator";
 import { AppError } from "@/server/api/errors/app-error";
 
@@ -22,6 +23,11 @@ describe("Recipe costing calculator", () => {
       expect(formatCost(cost)).toBe("0.0200");
     });
 
+    it("rejects non-finite quantities and historical prices", () => {
+      expect(() => calculateIngredientLineCost("1", "NaN")).toThrowError(AppError);
+      expect(() => calculateIngredientLineCost("Infinity", "1")).toThrowError(AppError);
+    });
+
     it("rejects negative quantities or prices", () => {
       expect(() => calculateIngredientLineCost("-1", "10")).toThrowError(AppError);
       expect(() => calculateIngredientLineCost("1", "-10")).toThrowError(AppError);
@@ -34,6 +40,12 @@ describe("Recipe costing calculator", () => {
       // Selling price = 6500 / (1 - 0.35) = 6500 / 0.65 = 10000
       const price = calculateSuggestedSellingPrice("6500", "0.35");
       expect(formatMoney(price)).toBe("10000.00");
+    });
+
+    it("rounds the recommended portion price up to preserve the target margin", () => {
+      const price = formatSuggestedPrice(calculateSuggestedSellingPrice("4.21", "0.18"));
+      expect(price).toBe("5.14");
+      expect(calculateActualGrossMargin(price, "4.21").gte("0.18")).toBe(true);
     });
 
     it("handles zero margin (break-even)", () => {

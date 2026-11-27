@@ -1,6 +1,6 @@
 import "server-only";
 import type { PoolClient } from "pg";
-import type { PurchaseDraftUpdate, PurchaseInput, PurchaseLineInput, PurchaseStatus } from "./purchase-types";
+import type { PurchaseDraftUpdate, PurchaseInput, ResolvedPurchaseLine, PurchaseStatus } from "./purchase-types";
 import type { PurchaseHeaderRow, PurchaseLineRow } from "./purchase-mapper";
 import type { PurchaseDto } from "./purchase-types";
 
@@ -43,13 +43,17 @@ export async function supplierIsActive(client: PoolClient, supplierId: string) {
   return Boolean(result.rowCount);
 }
 
-export async function findSupplierOffer(client: PoolClient, supplierId: string, ingredientId: string, unitId: string) {
-  const result = await client.query<{ measurement_type: string; ingredient_measurement_type: string; quote_currency: string | null }>(
-    `SELECT u.measurement_type,iu.measurement_type AS ingredient_measurement_type,si.currency_code AS quote_currency
+export async function findSupplierOffer(client: PoolClient, supplierId: string, ingredientId: string, unitId: string, catalogItemId?: string) {
+  const result = await client.query<{
+    quote_currency: string | null; global_supplier_id: string | null;
+  }>(
+    `SELECT si.currency_code AS quote_currency,s.global_supplier_id
      FROM supplier_ingredients si JOIN ingredients i ON i.id=si.ingredient_id
-     JOIN units u ON u.id=si.purchase_unit_id JOIN units iu ON iu.id=i.purchase_unit_id
+     JOIN suppliers s ON s.id=si.supplier_id
      WHERE si.supplier_id=$1 AND si.ingredient_id=$2 AND si.purchase_unit_id=$3
-       AND i.archived_at IS NULL`, [supplierId, ingredientId, unitId],
+       AND ($4::uuid IS NULL OR si.catalog_item_id=$4)
+       AND i.archived_at IS NULL AND s.archived_at IS NULL
+     FOR SHARE OF si,s,i`, [supplierId, ingredientId, unitId,catalogItemId ?? null],
   );
   return result.rows[0] ?? null;
 }
@@ -63,10 +67,11 @@ export async function insertPurchase(client: PoolClient, input: PurchaseInput) {
   return result.rows[0].id;
 }
 
-export async function insertPurchaseLine(client: PoolClient, purchaseId: string, line: PurchaseLineInput) {
+export async function insertPurchaseLine(client: PoolClient, purchaseId: string, line: ResolvedPurchaseLine) {
   await client.query(
-    `INSERT INTO purchase_lines(purchase_id,ingredient_id,quantity,unit_id,unit_price)
-     VALUES($1,$2,$3,$4,$5)`, [purchaseId,line.ingredientId,line.quantity,line.unitId,line.unitPrice],
+    `INSERT INTO purchase_lines (id,purchase_id,ingredient_id,quantity,unit_id,unit_price,catalog_snapshot)
+     VALUES (COALESCE($1::uuid,gen_random_uuid()),$2,$3,$4,$5,$6,$7)`,
+    [line.lineId ?? null, purchaseId, line.ingredientId, line.quantity, line.unitId, line.unitPrice, line.catalogSnapshot ?? null],
   );
 }
 
@@ -78,7 +83,7 @@ export async function findPurchase(client: PoolClient, id: string, lockForUpdate
   const lines = await client.query<PurchaseLineRow>(
     `SELECT pl.id,pl.ingredient_id,i.name AS ingredient_name,pl.quantity::text,
        pl.unit_id,u.name AS unit_name,u.abbreviation AS unit_abbreviation,
-       pl.unit_price::text,pl.line_total::text
+       pl.unit_price::text,pl.line_total::text,pl.catalog_snapshot
      FROM purchase_lines pl JOIN ingredients i ON i.id=pl.ingredient_id JOIN units u ON u.id=pl.unit_id
      WHERE pl.purchase_id=$1 ORDER BY pl.created_at,pl.id`, [id],
   );

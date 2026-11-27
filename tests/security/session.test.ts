@@ -43,6 +43,31 @@ describe("JWT session lifecycle", () => {
     await expect(session.readSession(token)).rejects.toMatchObject({ status: 401, code: "AUTH_REQUIRED" });
   });
 
+  it("revokes all generations of a refreshed session for its remaining lifetime", async () => {
+    vi.useFakeTimers();
+    try {
+      const userId = "7f71764b-96e9-4f76-a1a0-f5a57a30c3ef";
+      const firstToken = await session.issueSession(userId);
+      const first = await session.readSessionDetails(firstToken);
+      vi.setSystemTime(new Date(Date.now() + 30 * 60 * 1000));
+      const refreshedToken = await session.issueSession(userId, first.sessionVersion, first.jti);
+      const refreshed = await session.readSessionDetails(refreshedToken);
+      expect(refreshed.jti).toBe(first.jti);
+      expect(refreshed.exp).toBeGreaterThan(first.exp);
+      await session.revokeSession(firstToken);
+      expect(fakePrisma.revokedSession.create).toHaveBeenCalledWith({
+        data: { tokenId: refreshed.jti, userId, expiresAt: expect.any(Date) },
+      });
+      const [{ data }] = fakePrisma.revokedSession.create.mock.calls[0];
+      expect(data.expiresAt.getTime()).toBeGreaterThanOrEqual(refreshed.exp * 1000);
+      fakePrisma.revokedSession.findUnique.mockResolvedValue({ tokenId: refreshed.jti });
+      await expect(session.readSession(firstToken)).rejects.toMatchObject({ code: "AUTH_REQUIRED" });
+      await expect(session.readSession(refreshedToken)).rejects.toMatchObject({ code: "AUTH_REQUIRED" });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("sets HttpOnly, SameSite and matching clearing attributes", () => {
     const setCookie = session.sessionCookie("signed-value", true);
     const clearCookie = session.clearedSessionCookie(true);

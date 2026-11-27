@@ -1,12 +1,18 @@
+# Avoid query strings and Referer values that can contain account recovery tokens.
+log_format ingredia '$remote_addr [$time_local] "$request_method $uri $server_protocol" '
+                    '$status $body_bytes_sent "$http_user_agent"';
+
 server {
     listen 80;
     server_name ingredia.example.com;
+    access_log /var/log/nginx/ingredia-access.log ingredia;
     return 308 https://ingredia.example.com$request_uri;
 }
 
 server {
     listen 443 ssl;
     server_name ingredia.example.com;
+    access_log /var/log/nginx/ingredia-access.log ingredia;
     ssl_certificate /etc/letsencrypt/live/ingredia.example.com/fullchain.pem;
     ssl_certificate_key /etc/letsencrypt/live/ingredia.example.com/privkey.pem;
     ssl_protocols TLSv1.2 TLSv1.3;
@@ -14,6 +20,7 @@ server {
     if ($host != ingredia.example.com) { return 421; }
 
     client_max_body_size 7m;
+    add_header Referrer-Policy "no-referrer" always;
 
     location / {
         proxy_pass http://127.0.0.1:3000;

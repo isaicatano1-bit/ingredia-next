@@ -11,6 +11,7 @@
     "test:watch": "vitest",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate deploy",
+    "db:migrate:tenants": "node scripts/migrate-tenants.mjs",
     "db:seed": "node prisma/seed.mjs",
     "production:check": "node scripts/production.mjs check",
     "production:db:status": "node scripts/production.mjs status",

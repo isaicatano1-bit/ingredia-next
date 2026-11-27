@@ -2,6 +2,7 @@ import nextEnv from "@next/env";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { parseAppOrigin } from "../src/lib/app-origin.mjs";
+import { checkRuntimeDatabase } from "./database-readiness.mjs";
 
 process.env.NODE_ENV = "production";
 nextEnv.loadEnvConfig(process.cwd(), false);
@@ -11,11 +12,15 @@ const origin = parseAppOrigin(process.env.APP_BASE_URL, true);
 const expected = expectedOrigin === undefined ? undefined : parseAppOrigin(expectedOrigin, true);
 const problems = [];
 
+if (process.env.NODE_TLS_REJECT_UNAUTHORIZED === "0") {
+  problems.push("NODE_TLS_REJECT_UNAUTHORIZED must allow TLS certificate verification.");
+}
+
 if (!origin) problems.push("APP_BASE_URL must be a bare HTTPS origin, for example https://ingredia.example.com.");
 if (expected === null || (expected && origin?.origin !== expected.origin)) {
   problems.push("The configured APP_BASE_URL does not match the expected public HTTPS origin.");
 }
-if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32 || process.env.JWT_SECRET.startsWith("replace-with-")) {
+if (!process.env.JWT_SECRET || process.env.JWT_SECRET.trim().length < 32 || process.env.JWT_SECRET.startsWith("replace-with-")) {
   problems.push("JWT_SECRET must be a deployment-specific secret of at least 32 characters.");
 }
 for (const key of ["DATABASE_URL", "DIRECT_URL", "TENANT_PROVISIONING_DATABASE_URL"]) {
@@ -40,6 +45,32 @@ if (problems.length) {
 
 if (command === "check") {
   console.log(`Production origin validated: ${origin.origin}`);
+  let prisma;
+  try {
+    const missing = await checkRuntimeDatabase(process.env.DATABASE_URL);
+    if (missing.length) {
+      for (const { schema_name, table_name, privilege } of missing.slice(0, 12)) {
+        console.error(`Runtime access missing: ${schema_name}.${table_name} ${privilege}.`);
+      }
+      console.error(`Missing ${missing.length} required runtime grants or relations. Check migrations and runtime grants.`);
+      process.exitCode = 1;
+    } else {
+      const { PrismaClient } = await import("@prisma/client");
+      prisma = new PrismaClient();
+      await prisma.user.findFirst({
+        where: { id: "00000000-0000-0000-0000-000000000000" },
+        select: { sessionVersion: true, emailVerifiedAt: true, globalRole: true, accountType: true },
+      });
+      console.log("Runtime database, login schema and application access verified with node-postgres and Prisma.");
+    }
+  } catch (error) {
+    const safeCode = error.code ?? error.errorCode;
+    const code = typeof safeCode === "string" && /^[A-Z0-9_]{1,48}$/.test(safeCode) ? ` (${safeCode})` : "";
+    console.error(`DATABASE_URL failed the runtime database check${code}. Check connectivity, CA, migrations and grants.`);
+    process.exitCode = 1;
+  } finally {
+    await prisma?.$disconnect().catch(() => {});
+  }
   if (process.env.EMAIL_PROVIDER !== "resend" || !process.env.RESEND_API_KEY || !process.env.EMAIL_FROM) {
     console.warn("Production email delivery still requires EMAIL_PROVIDER=resend, RESEND_API_KEY and EMAIL_FROM.");
   }

@@ -5,6 +5,12 @@ const nextConfig: NextConfig = {
   experimental: {
     agentFeedback: true,
   },
+  async headers() {
+    return [{
+      source: "/api/v1/:path*",
+      headers: [{ key: "Cache-Control", value: "private, no-store" }],
+    }];
+  },
   cacheComponents: true,
   partialPrefetching: true,
   turbopack: {

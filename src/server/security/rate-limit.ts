@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { Pool } from "pg";
 import { env } from "@/server/config/env";
 import { AppError } from "@/server/api/errors/app-error";
-import { pgConnectionString } from "@/server/database/pg-connection";
+import { pgConnectionString } from "@/server/database/pg-connection.mjs";
 
 let pool: Pool | undefined;
 

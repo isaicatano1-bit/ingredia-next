@@ -99,7 +99,7 @@ describe.skipIf(!enabled)("authorization and cross-schema integrity", () => {
       const { withTenantClient } = await import("@/server/database/tenant-pool");
       const tenant = { tenantId: approvalId, schemaName, role: "OWNER" as const, name: "Cafe" };
       const { unitId, ingredientId, volumeUnitId } = await withTenantClient(tenant, async (client) => {
-        expect((await client.query("SELECT version FROM _tenant_migrations ORDER BY version")).rows).toHaveLength(4);
+        expect((await client.query("SELECT version FROM _tenant_migrations ORDER BY version")).rows).toHaveLength(6);
         const unit = await client.query<{ id: string }>("INSERT INTO units (name, abbreviation, measurement_type) VALUES ('Kilogram', 'kg', 'MASS') RETURNING id");
         const ingredient = await client.query<{ id: string }>("INSERT INTO ingredients (name, purchase_unit_id) VALUES ('Coffee', $1) RETURNING id", [unit.rows[0].id]);
         const volumeUnit = await client.query<{ id: string }>("INSERT INTO units (name, abbreviation, measurement_type) VALUES ('Liter', 'l', 'VOLUME') RETURNING id");

@@ -1,7 +1,7 @@
 import { loginSchema } from "@/server/auth/schemas/auth";
 import { failure } from "@/server/api/responses/json";
 import { authenticateCredentials } from "@/server/auth/auth-service";
-import { issueSession, sessionCookie, assertSameOrigin } from "@/server/auth/session";
+import { issueSession, sessionCookie, assertSameOrigin, assertSessionConfiguration } from "@/server/auth/session";
 import { enforceRateLimit } from "@/server/security/rate-limit";
 import { getClientIp } from "@/server/security/client-ip";
 
@@ -17,6 +17,7 @@ export async function POST(request: Request): Promise<Response> {
       );
     }
 
+    assertSessionConfiguration();
     const clientIp = getClientIp(request);
     // Rate limit the IP to prevent brute-force spraying
     await enforceRateLimit("login.ip", clientIp, 25, 900);

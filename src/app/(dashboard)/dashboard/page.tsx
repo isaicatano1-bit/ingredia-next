@@ -5,36 +5,7 @@ import Link from "next/link";
 import { useAuth } from "@/features/auth/context/auth-context";
 import { CreateTenantModal } from "@/features/auth/components/create-tenant-modal";
 
-const MODULES = [
-  {
-    title: "Insumos e Ingredientes",
-    icon: "🥕",
-    description: "Catálogo maestro de ingredientes por restaurante con control estricto de idempotencia y unidades de medida.",
-    apiStatus: "Disponible por API",
-    badgeColor: "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300",
-  },
-  {
-    title: "Proveedores y Cotizaciones",
-    icon: "🚚",
-    description: "Gestión de proveedores, catálogo de insumos cotizados, factores de conversión y precios unitarios.",
-    apiStatus: "Disponible por API",
-    badgeColor: "bg-blue-100 text-blue-800 dark:bg-blue-950/60 dark:text-blue-300",
-  },
-  {
-    title: "Compras y Albaranes",
-    icon: "🧾",
-    description: "Ciclo de vida de compras: creación de borradores, cálculo de importes y confirmación inmutable.",
-    apiStatus: "Disponible por API",
-    badgeColor: "bg-purple-100 text-purple-800 dark:bg-purple-950/60 dark:text-purple-300",
-  },
-  {
-    title: "Recetas y Escandallos",
-    icon: "📖",
-    description: "Fichas técnicas culinarias, rendimiento por porciones/lotes y composición de ingredientes.",
-    apiStatus: "Disponible por API",
-    badgeColor: "bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300",
-  },
-];
+import { Overview } from "@/features/restaurant/overview";
 
 export default function DashboardPage() {
   const { user, activeTenant, tenants } = useAuth();
@@ -60,25 +31,6 @@ export default function DashboardPage() {
           </Link>
         </div>
       )}
-
-      {/* Welcome Banner */}
-      <div className="relative overflow-hidden rounded-3xl bg-linear-to-r from-emerald-900 via-teal-900 to-zinc-900 p-8 text-white shadow-xl">
-        <div className="relative z-10 max-w-2xl">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/10 backdrop-blur-md text-emerald-300 text-xs font-semibold uppercase tracking-wider mb-3">
-            <span>✨</span>
-            <span>Sesión verificada</span>
-          </div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
-            Hola, {user?.email?.split("@")[0]}
-          </h1>
-          <p className="mt-2 text-sm sm:text-base text-zinc-300 leading-relaxed">
-            Bienvenido al panel central de Ingredia. Tu sesión está activa y conectada a la base de datos PostgreSQL multinquilino.
-          </p>
-        </div>
-
-        {/* Decorative background shape */}
-        <div className="absolute -right-8 -bottom-8 w-64 h-64 rounded-full bg-emerald-500/10 blur-2xl pointer-events-none" />
-      </div>
 
       {/* Tenant State / Onboarding Section */}
       {tenants.length === 0 ? (
@@ -113,9 +65,6 @@ export default function DashboardPage() {
                   Rol: {activeTenant.role}
                 </span>
               </div>
-              <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400 font-mono">
-                ID Inquilino: {activeTenant.id}
-              </p>
             </div>
 
             <div className="flex items-center gap-2">
@@ -131,40 +80,7 @@ export default function DashboardPage() {
         </div>
       ) : null}
 
-      {/* Feature Modules Cards */}
-      <div>
-        <div className="mb-4">
-          <h2 className="text-lg font-bold text-zinc-900 dark:text-zinc-50">
-            Módulos Operativos
-          </h2>
-          <p className="text-xs text-zinc-500 dark:text-zinc-400">
-            Conectados a los Route Handlers versionados de la API de Ingredia
-          </p>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {MODULES.map((module) => (
-            <article key={module.title} className="rounded-2xl border border-zinc-200/80 bg-white p-6 dark:border-zinc-800 dark:bg-zinc-900">
-              <div className="flex items-start justify-between mb-3">
-                <span className="text-2xl p-2.5 rounded-xl bg-zinc-50 dark:bg-zinc-800">
-                  {module.icon}
-                </span>
-                <span
-                  className={`px-2 py-0.5 text-[10px] font-semibold tracking-wide uppercase rounded-md ${module.badgeColor}`}
-                >
-                  {module.apiStatus}
-                </span>
-              </div>
-              <h3 className="text-base font-bold text-zinc-900 dark:text-zinc-100 mb-1.5">
-                {module.title}
-              </h3>
-              <p className="text-xs text-zinc-600 dark:text-zinc-400 leading-relaxed mb-4">
-                {module.description}
-              </p>
-            </article>
-          ))}
-        </div>
-      </div>
+      {activeTenant && <Overview key={activeTenant.id} tenantId={activeTenant.id} />}
 
       <CreateTenantModal
         isOpen={isModalOpen}

@@ -46,6 +46,8 @@ Ingredia supports two levels of session revocation:
 
 ---
 
+A sliding refresh preserves the session identifier. Logout revokes that identifier for the remaining lifetime of any refreshed token, up to one hour from revocation. The session-version mechanism still revokes sessions that have different identifiers. The production preflight checks the HTTPS origin, session secret, verified PostgreSQL TLS and the login schema before restarting the service. [Production incident and recovery runbook](ec2-production.md)
+
 ## 4. Password Recovery & Reset (P1)
 
 - **Request Endpoint (`POST /api/v1/auth/forgot-password`):**

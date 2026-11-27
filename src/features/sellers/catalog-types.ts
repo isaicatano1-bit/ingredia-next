@@ -19,5 +19,6 @@ export type CatalogProduct = {
     packageUnit: string;
     packageQuantity: string;
   } | null;
+  availability: "IN_STOCK" | "LOW_STOCK" | "OUT_OF_STOCK" | "DISCONTINUED" | "UNKNOWN";
   images: { id: string }[];
 };

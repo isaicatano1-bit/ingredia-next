@@ -18,6 +18,8 @@ const productSchema = z.strictObject({
   unit: z.enum(Object.keys(catalogUnits) as (keyof typeof catalogUnits)[]).optional(),
   price: positiveDecimal,
   quantity: positiveDecimal,
+  availability: z.enum(["IN_STOCK", "LOW_STOCK", "OUT_OF_STOCK", "DISCONTINUED", "UNKNOWN"])
+    .transform((status) => status === "UNKNOWN" ? undefined : status).optional(),
   removePhotos: z.literal("true").optional(),
 });
 

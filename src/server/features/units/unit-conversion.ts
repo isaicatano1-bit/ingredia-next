@@ -1,6 +1,6 @@
 import "server-only";
 import { AppError } from "@/server/api/errors/app-error";
-import type { MeasurementType } from "@/server/features/units/unit-repository";
+import type { MeasurementType } from "@/features/units/types/unit";
 import { Prisma } from "@prisma/client";
 
 const { Decimal } = Prisma;
@@ -94,7 +94,7 @@ function normalizeToken(token: string): string {
   return token.trim().toLowerCase();
 }
 
-function getFactor(unit: UnitReference): InstanceType<typeof Decimal> | null {
+export function standardUnitFactor(unit: UnitReference): InstanceType<typeof Decimal> | null {
   const normAbbr = normalizeToken(unit.abbreviation);
   const normName = normalizeToken(unit.name);
 
@@ -105,7 +105,8 @@ function getFactor(unit: UnitReference): InstanceType<typeof Decimal> | null {
 
   if (!table) return null;
 
-  const rawFactor = table[normAbbr] ?? table[normName] ?? null;
+  const rawFactor = Object.hasOwn(table, normAbbr) ? table[normAbbr]
+    : Object.hasOwn(table, normName) ? table[normName] : null;
   if (!rawFactor) return null;
   return new Decimal(rawFactor);
 }
@@ -129,8 +130,8 @@ export function convertQuantity(
   toUnit: UnitReference,
 ): InstanceType<typeof Decimal> {
   const qty = new Decimal(quantity);
-  if (qty.isNegative()) {
-    throw new AppError("Conversion quantity must be non-negative.", 400, "INVALID_QUANTITY");
+  if (!qty.isFinite() || qty.isNegative()) {
+    throw new AppError("Conversion quantity must be finite and non-negative.", 400, "INVALID_QUANTITY");
   }
 
   // Exact same unit identifier: 1-to-1 conversion
@@ -155,8 +156,8 @@ export function convertQuantity(
     );
   }
 
-  const fromFactor = getFactor(fromUnit);
-  const toFactor = getFactor(toUnit);
+  const fromFactor = standardUnitFactor(fromUnit);
+  const toFactor = standardUnitFactor(toUnit);
 
   if (!fromFactor) {
     throw new AppError(

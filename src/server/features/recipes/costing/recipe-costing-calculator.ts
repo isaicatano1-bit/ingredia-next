@@ -9,10 +9,12 @@ export type DecimalInput = Prisma.Decimal | number | string;
 
 export function toDecimal(val: DecimalInput): DecimalValue {
   try {
-    return new Decimal(val);
+    const decimal = new Decimal(val);
+    if (decimal.isFinite()) return decimal;
   } catch {
     throw new AppError("Invalid decimal value.", 400, "INVALID_DECIMAL");
   }
+  throw new AppError("Decimal values must be finite.", 422, "INVALID_DECIMAL");
 }
 
 /**
@@ -99,4 +101,9 @@ export function formatMoney(val: DecimalValue, decimalPlaces = 2): string {
 
 export function formatCost(val: DecimalValue, decimalPlaces = 4): string {
   return val.toFixed(decimalPlaces, Decimal.ROUND_HALF_UP);
+}
+
+/** Round the suggested price up to the next cent so the target margin is met. */
+export function formatSuggestedPrice(val: DecimalValue): string {
+  return val.toFixed(2, Decimal.ROUND_CEIL);
 }
